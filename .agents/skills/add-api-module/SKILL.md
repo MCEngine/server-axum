@@ -1,14 +1,10 @@
 ---
-name: Add an API Module
+name: add-api-module
 description: Adds a domain module under src/modules with its routes mounted under /api/v1. Use when a new API area is needed.
-tags:
-  - agents/skill
-  - area/api
-related:
-  - "[[app-structure]]"
-  - "[[api-contract-rules]]"
-  - "[[add-migration]]"
-updated: 2026-12-05
+metadata:
+  tags: agents/skill area/api
+  related: "app-structure api-contract-rules add-migration"
+  updated: "2026-12-14"
 ---
 
 # Add an API Module
@@ -33,7 +29,7 @@ Outcome: A new module with repository, service, routes, tests and a contract ent
    `src/modules/auth/middleware.ts` on each route that needs one; the actor is already
    attached for every `/api/v1` route.
 4. **Add the schema.** If the module owns tables, follow
-   [[add-migration|Add a Database Migration]].
+   [Add a Database Migration](../add-migration/SKILL.md).
 5. **Wire it into the app.** Add an optional field to `AppServices` in `src/app.ts` and mount
    the router with `app.use('/api/v1', ...)` inside an `if (services.{name} !== undefined)`
    block, before `notFoundHandler`.
@@ -46,10 +42,10 @@ Outcome: A new module with repository, service, routes, tests and a contract ent
 
 ## Verification
 
-- `npm run check` passes ([[run-the-checks]]).
+- `npm run check` passes ([Run the Checks](../run-the-checks/SKILL.md)).
 
 ## Related
 
 - [[app-structure]]
 - [[api-contract-rules]]
-- [[add-migration]]
+- [Add a Database Migration](../add-migration/SKILL.md)

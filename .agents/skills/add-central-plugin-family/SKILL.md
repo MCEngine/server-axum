@@ -1,14 +1,10 @@
 ---
-name: Add a Central Plugin Family
+name: add-central-plugin-family
 description: Adds central storage routes for an MCEngine-family plugin under src/modules/central behind MCCENTRAL_SERVER_API_KEY. Use when another plugin needs central storage.
-tags:
-  - agents/skill
-  - area/api
-related:
-  - "[[app-structure]]"
-  - "[[add-migration]]"
-  - "[[api-contract-rules]]"
-updated: 2026-12-05
+metadata:
+  tags: agents/skill area/api
+  related: "app-structure add-migration api-contract-rules"
+  updated: "2026-12-14"
 ---
 
 # Add a Central Plugin Family
@@ -23,7 +19,7 @@ Outcome: A plugin family served at the plugin's own paths, guarded by the shared
 
 1. **Take the plugin's paths.** Read the plugin's central client to get the exact prefix and
    payloads it already calls. The paths are the plugin's, not this service's.
-2. **Add the tables.** Follow [[add-migration|Add a Database Migration]],
+2. **Add the tables.** Follow [Add a Database Migration](../add-migration/SKILL.md),
    naming the migration `{NNN}-central-{plugin}` and prefixing the plugin's tables with its
    name.
 3. **Create the folder.** Add `src/modules/central/{plugin}/` with `repository.ts`
@@ -45,10 +41,10 @@ Outcome: A plugin family served at the plugin's own paths, guarded by the shared
 
 ## Verification
 
-- `npm run check` passes ([[run-the-checks]]).
+- `npm run check` passes ([Run the Checks](../run-the-checks/SKILL.md)).
 
 ## Related
 
 - [[app-structure]]
-- [[add-migration]]
+- [Add a Database Migration](../add-migration/SKILL.md)
 - [[api-contract-rules]]

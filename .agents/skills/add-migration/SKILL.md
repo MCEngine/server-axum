@@ -1,13 +1,10 @@
 ---
-name: Add a Database Migration
+name: add-migration
 description: Adds a table, column or constraint through a new Kysely migration that runs on all four SQL providers. Use when the schema changes.
-tags:
-  - agents/skill
-  - area/database
-related:
-  - "[[persistence-rules]]"
-  - "[[testing-rules]]"
-updated: 2026-12-05
+metadata:
+  tags: agents/skill area/database
+  related: "persistence-rules testing-rules"
+  updated: "2026-12-14"
 ---
 
 # Add a Database Migration
@@ -37,7 +34,7 @@ Outcome: A registered migration with typed schema and constraint tests.
 
 ## Verification
 
-- `npm run check` passes ([[run-the-checks]]).
+- `npm run check` passes ([Run the Checks](../run-the-checks/SKILL.md)).
 
 ## Related
 
