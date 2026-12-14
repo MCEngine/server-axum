@@ -1,10 +1,9 @@
 ---
-name: Maintain Agent Docs
+name: maintain-agent-docs
 description: How AGENTS.md and the .agents/ docs of this repository are organized, and the steps to keep them current. Use at the start and end of every task that changes the repository.
-tags:
-  - agents/skill
-  - area/agent-docs
-updated: 2026-12-05
+metadata:
+  tags: agents/skill area/agent-docs
+  updated: "2026-12-14"
 ---
 
 # Maintain Agent Docs
@@ -26,7 +25,7 @@ Outcome: `AGENTS.md` and `.agents/**` stay accurate after every change to this r
 | `security/`, `domain/` | Security and domain invariants |
 | `testing/` | Testing rules and guards |
 | `docker/` | The container image |
-| `skills/` | Procedures: `database/`, `config/`, `routes/`, `testing/`, `agent-docs/` |
+| `skills/{skill-name}/SKILL.md` | Procedures, one folder per skill. |
 | `state/` | `project-status.md`, `open-work.md`, `known-issues.md` |
 | `history/` | `history-index.md` and `{YYYY}/{MM}/{YYYY-MM-DD}-{slug}.md`, append-only |
 | `decisions/` | `decisions-index.md` and `{NNNN}-{slug}.md` |

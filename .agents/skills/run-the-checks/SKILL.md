@@ -1,13 +1,10 @@
 ---
-name: Run the Checks
+name: run-the-checks
 description: Typechecks and tests server-expressjs with the package scripts. Use before every commit that changes src, test or configuration.
-tags:
-  - agents/skill
-  - area/testing
-related:
-  - "[[testing-rules]]"
-  - "[[repository-map]]"
-updated: 2026-12-05
+metadata:
+  tags: agents/skill area/testing
+  related: "testing-rules repository-map"
+  updated: "2026-12-14"
 ---
 
 # Run the Checks

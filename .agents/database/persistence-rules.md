@@ -5,7 +5,7 @@ tags:
   - agents/domain
   - area/database
 related:
-  - "[[add-migration]]"
+  - "[Add a Database Migration](../skills/add-migration/SKILL.md)"
   - "[[0001-query-builder-over-orm]]"
 source-paths:
   - src/db/

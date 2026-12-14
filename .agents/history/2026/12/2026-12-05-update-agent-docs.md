@@ -6,7 +6,7 @@ tags:
   - area/agent-docs
 date: 2026-12-05
 related:
-  - "[[maintain-agent-docs]]"
+  - "[Maintain Agent Docs](../../../skills/maintain-agent-docs/SKILL.md)"
 ---
 
 # 2026-12-05 Update Agent Docs

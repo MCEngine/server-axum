@@ -1,14 +1,10 @@
 ---
-name: Add an Environment Variable
+name: add-environment-variable
 description: Adds a configuration key to the Zod schema in src/config.ts and passes it to the code that needs it. Use when a new setting is required.
-tags:
-  - agents/skill
-  - area/config
-related:
-  - "[[app-structure]]"
-  - "[[testing-rules]]"
-  - "[[api-contract-rules]]"
-updated: 2026-12-05
+metadata:
+  tags: agents/skill area/config
+  related: "app-structure testing-rules api-contract-rules"
+  updated: "2026-12-14"
 ---
 
 # Add an Environment Variable
@@ -37,7 +33,7 @@ Outcome: A validated environment key, documented and tested.
 
 ## Verification
 
-- `npm run check` passes ([[run-the-checks]]).
+- `npm run check` passes ([Run the Checks](../run-the-checks/SKILL.md)).
 
 ## Related
 

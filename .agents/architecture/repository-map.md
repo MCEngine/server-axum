@@ -6,7 +6,7 @@ tags:
   - area/architecture
 related:
   - "[[app-structure]]"
-  - "[[run-the-checks]]"
+  - "[Run the Checks](../skills/run-the-checks/SKILL.md)"
   - "[[container-image]]"
 source-paths:
   - package.json
@@ -28,7 +28,7 @@ updated: 2026-12-05
 
 - Node `>=22` (`engines`), ES modules, Express 5, TypeScript 5.8 in strict mode with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.
 - Runtime dependencies: `better-sqlite3`, `busboy`, `express`, `jose`, `kysely`, `mysql2`, `pg`, `zod`.
-- Tests: Vitest with Supertest. Commands: [[run-the-checks]].
+- Tests: Vitest with Supertest. Commands: [Run the Checks](../skills/run-the-checks/SKILL.md).
 
 ## Structure
 
