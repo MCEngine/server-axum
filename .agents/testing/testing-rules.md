@@ -5,7 +5,7 @@ tags:
   - agents/domain
   - area/testing
 related:
-  - "[[run-the-checks]]"
+  - "[Run the Checks](../skills/run-the-checks/SKILL.md)"
   - "[[0005-gitignore-anchoring]]"
   - "[[0006-writable-paths]]"
 source-paths:

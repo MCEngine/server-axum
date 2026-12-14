@@ -5,9 +5,9 @@ tags:
   - agents/domain
   - area/api
 related:
-  - "[[add-api-module]]"
-  - "[[add-central-plugin-family]]"
-  - "[[run-the-checks]]"
+  - "[Add an API Module](../skills/add-api-module/SKILL.md)"
+  - "[Add a Central Plugin Family](../skills/add-central-plugin-family/SKILL.md)"
+  - "[Run the Checks](../skills/run-the-checks/SKILL.md)"
 source-paths:
   - src/modules/
   - src/routes/
@@ -34,4 +34,4 @@ updated: 2026-12-05
 | An environment variable | `src/config.ts`, `.env.example`, `wiki/environments/env.md` |
 | The Dockerfile or the volume layout | `wiki/environments/deployment.md` |
 | An upload or external-fetch guard | `wiki/security/artifact-upload.md` or `wiki/security/external-fetch.md` |
-| A file under `.agents/` | `AGENTS.md` and the wikilinks to it: [[maintain-agent-docs]] |
+| A file under `.agents/` | `AGENTS.md` and the wikilinks to it: [Maintain Agent Docs](../skills/maintain-agent-docs/SKILL.md) |

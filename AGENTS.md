@@ -56,12 +56,12 @@ updated: 2026-12-05
 
 ## Skills
 
-- [Run the Checks](.agents/skills/testing/run-the-checks.md): typecheck and test
-- [Add an API Module](.agents/skills/routes/add-api-module.md): new `/api/v1` module
-- [Add a Central Plugin Family](.agents/skills/routes/add-central-plugin-family.md): central routes for a plugin
-- [Add a Database Migration](.agents/skills/database/add-migration.md): schema change
-- [Add an Environment Variable](.agents/skills/config/add-environment-variable.md): new config key
-- [Maintain Agent Docs](.agents/skills/agent-docs/maintain-agent-docs.md): keep these docs current
+- [Run the Checks](.agents/skills/run-the-checks/SKILL.md): typecheck and test
+- [Add an API Module](.agents/skills/add-api-module/SKILL.md): new `/api/v1` module
+- [Add a Central Plugin Family](.agents/skills/add-central-plugin-family/SKILL.md): central routes for a plugin
+- [Add a Database Migration](.agents/skills/add-migration/SKILL.md): schema change
+- [Add an Environment Variable](.agents/skills/add-environment-variable/SKILL.md): new config key
+- [Maintain Agent Docs](.agents/skills/maintain-agent-docs/SKILL.md): keep these docs current
 
 ## State and History
 
@@ -74,4 +74,4 @@ updated: 2026-12-05
 ## Working Rules
 
 - Before starting a task, read Project Status and Open Work.
-- After changing the repository, update the affected `.agents/` files and add a history entry, as described in [Maintain Agent Docs](.agents/skills/agent-docs/maintain-agent-docs.md).
+- After changing the repository, update the affected `.agents/` files and add a history entry, as described in [Maintain Agent Docs](.agents/skills/maintain-agent-docs/SKILL.md).
