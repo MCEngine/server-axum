@@ -102,7 +102,7 @@ async function accounts(db: Kysely<unknown>, t: DialectTypes): Promise<void> {
       c.notNull().references('accounts.id').onDelete('cascade'),
     )
     .addColumn('email', 'varchar(254)', (c) => c.notNull().unique())
-    .addColumn('is_primary', sql.raw(t.boolean), (c) => c.notNull().defaultTo(0))
+    .addColumn('is_primary', sql.raw(t.boolean), (c) => c.notNull().defaultTo(false))
     .addColumn('verified_at', sql.raw(t.timestamp))
     .addColumn('created_at', sql.raw(t.timestamp), (c) => c.notNull())
     .addColumn('updated_at', sql.raw(t.timestamp), (c) => c.notNull())
@@ -284,7 +284,7 @@ async function catalogue(db: Kysely<unknown>, t: DialectTypes): Promise<void> {
     .addColumn('version_norm', 'varchar(64)', (c) => c.notNull())
     .addColumn('channel', 'varchar(16)', (c) => c.notNull().defaultTo('release'))
     .addColumn('changelog', sql.raw(t.text))
-    .addColumn('is_latest', sql.raw(t.boolean), (c) => c.notNull().defaultTo(0))
+    .addColumn('is_latest', sql.raw(t.boolean), (c) => c.notNull().defaultTo(false))
     .addColumn('published_at', sql.raw(t.timestamp))
     .addColumn('created_at', sql.raw(t.timestamp), (c) => c.notNull())
     .addUniqueConstraint('uq_product_version', ['product_id', 'version'])
@@ -459,13 +459,13 @@ async function logs(db: Kysely<unknown>, t: DialectTypes): Promise<void> {
  */
 async function conditionalUniques(db: Kysely<unknown>, t: DialectTypes): Promise<void> {
   if (t.supportsPartialIndex) {
-    await sql`create unique index uq_one_primary_email on account_emails (account_id) where is_primary = 1`.execute(
+    await sql`create unique index uq_one_primary_email on account_emails (account_id) where is_primary = true`.execute(
       db,
     );
     await sql`create unique index uq_one_owner_per_org on org_members (org_id) where role = 'owner'`.execute(
       db,
     );
-    await sql`create unique index uq_one_latest_per_channel on product_versions (product_id, channel) where is_latest = 1`.execute(
+    await sql`create unique index uq_one_latest_per_channel on product_versions (product_id, channel) where is_latest = true`.execute(
       db,
     );
     return;
