@@ -79,7 +79,7 @@ is mounted at the prefix its released client already calls, rather than under `/
 
 | Plugin | Prefix | Style |
 |---|---|---|
-| MCIdentity, MCIdentitySkill, MCIdentityRune, MCIdentityCosmetic | `/v1` | REST, camelCase fields |
+| MCIdentity, MCIdentitySkills, MCIdentityRune, MCIdentityCosmetic | `/v1` | REST, camelCase fields |
 | MCEconomy, Market, SlayerRewards | `/api/economy` | One `POST` per plugin, the operation named by `action`, snake_case fields |
 | MCAgents | `/api/mcagents` | REST, snake_case fields, keys in the query string on reads |
 | MCMembership | `/api/mcmembership` | REST, snake_case |
@@ -114,9 +114,9 @@ the client turns that into its neutral value (empty, zero). Writes answer `204` 
 | `POST` | `/v1/profession-logs` | `{playerUuid, professionCode, actionType}` | |
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
-| `GET` | `/v1/identities/:uuid/skills`, `…/runes` | | `{"<slot>": "<code>"}` |
-| `PUT` | `/v1/identities/:uuid/skills/:slot` | `{skillItem}`, `null` clears | |
-| `PUT` | `/v1/identities/:uuid/runes/:slot` | `{runeCode}`, `null` clears | |
+| `GET` | `/v1/identities/:uuid/skills`, `…/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
+| `PUT` | `/v1/identities/:uuid/skills/:slot` | `{skillItem}`, `null` clears | `skillItem` is the whole serialized item, limited only by the 1 MB request body |
+| `PUT` | `/v1/identities/:uuid/runes/:slot` | `{runeCode}`, `null` clears | At most 255 characters |
 | `GET` | `/v1/identities/:uuid/cosmetics` | | `{skin, aura}`, both `null` when nothing is saved |
 | `PUT` | `/v1/identities/:uuid/cosmetics` | `{skin}` and/or `{aura}` | A field left out is kept; a field sent as `null` is cleared |
 

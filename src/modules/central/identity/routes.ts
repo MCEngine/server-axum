@@ -22,8 +22,14 @@ const catalogueSchema = z.object({
   item: nullableText.optional().default(null),
 });
 
-/** Which body field each slot-based add-on sends its value in. */
-const SLOT_FIELD: Record<SlotKind, string> = { skills: 'skillItem', runes: 'runeCode' };
+/**
+ * The body field each slot-based add-on sends, and what it may hold. A rune is a
+ * code; a skill is a whole serialized item, bounded only by the request size.
+ */
+const SLOT_VALUE = {
+  skills: { field: 'skillItem', schema: nullableText },
+  runes: { field: 'runeCode', schema: z.string().max(255).nullable() },
+} satisfies Record<SlotKind, { field: string; schema: z.ZodType<string | null> }>;
 
 /**
  * The MCIdentity family's central API, at the paths its released clients
@@ -132,7 +138,7 @@ export function createCentralIdentityRouter(repo: CentralIdentityRepository, clo
   });
 
   for (const kind of ['skills', 'runes'] as const) {
-    const field = SLOT_FIELD[kind];
+    const { field, schema } = SLOT_VALUE[kind];
 
     router.post(`/${kind}`, async (req, res) => {
       await repo.addCatalogue(kind, catalogueSchema.parse(req.body), now());
@@ -148,7 +154,7 @@ export function createCentralIdentityRouter(repo: CentralIdentityRepository, clo
     });
 
     router.put(`/identities/:uuid/${kind}/:slot`, async (req, res) => {
-      const body = z.object({ [field]: z.string().max(255).nullable() }).parse(req.body);
+      const body = z.object({ [field]: schema }).parse(req.body);
       const value = body[field] as string | null;
       await repo.equip(kind, uuidParam(req, 'uuid'), intParam(req, 'slot'), value, now());
       res.status(204).end();

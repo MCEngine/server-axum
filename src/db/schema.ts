@@ -329,7 +329,10 @@ export interface McidentityCatalogueTable {
   created_at: Timestamp;
 }
 
-/** `mcidentity_equipped_skills` and `mcidentity_equipped_runes`. */
+/**
+ * `mcidentity_equipped_skills` and `mcidentity_equipped_runes`. `item_code` is a
+ * code for a rune and a whole serialized item for a skill.
+ */
 export interface McidentityEquippedTable {
   player_uuid: string;
   slot: number;
