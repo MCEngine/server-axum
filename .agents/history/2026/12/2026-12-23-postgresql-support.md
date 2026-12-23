@@ -27,3 +27,7 @@ suite on PostgreSQL showed two more faults that had been hidden behind it.
 - `src/db/dialect.ts`: `postgresParser` reads `bigint` as a number and `jsonb` as text. Before, sizes, quotas and wallet amounts arrived as strings, and the audit trail answered 500.
 - Verified: `npm run check` (424 tests) and `npm run build`. On PostgreSQL 16, the server started on an empty database, all migrations ran up and down, and the 422 older tests ran against it with a temporary helper: 418 passed. The other 4 are migration tests written for SQLite's catalogue or column types.
 - Left: the suite still runs on SQLite only. MySQL and MariaDB were not run, see [[known-issues#^mysql-json-parsed]].
+
+### Task 2: release/0.8.2
+
+- `version` in `package.json` and `package-lock.json` from `0.8.1` to `0.8.2`, and the changelog in `wiki/logs/0/8/2/`.
