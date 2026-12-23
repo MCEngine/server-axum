@@ -25,7 +25,7 @@ updated: 2026-12-23
 
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
-| Typecheck and tests | `npm run check` | pass, 422 tests | 2026-12-23 |
+| Typecheck and tests | `npm run check` | pass, 424 tests | 2026-12-23 |
 | Build | `npm run build` | pass | 2026-12-23 |
 
 ## Versions and Environment
@@ -35,4 +35,4 @@ updated: 2026-12-23
 
 ## Last Change
 
-- [[2026-12-23-skill-item-length|Skill Item Length Task Record]]
+- [[2026-12-23-postgresql-support|PostgreSQL Support Task Record]]

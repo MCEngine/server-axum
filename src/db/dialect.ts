@@ -3,6 +3,10 @@ import type { Config } from '../config.js';
 import type { Database } from './schema.js';
 import { NormalizeRowsPlugin, SqliteBooleanPlugin } from './plugins.js';
 
+/** PostgreSQL's own numbers for the types `postgresParser` reads. */
+const INT8 = 20;
+const JSONB = 3802;
+
 /**
  * Builds the Kysely dialect for the configured provider.
  *
@@ -32,7 +36,11 @@ async function createDialect(config: Config): Promise<Dialect> {
       const { PostgresDialect } = await import('kysely');
       const { default: pg } = await import('pg');
       return new PostgresDialect({
-        pool: new pg.Pool({ connectionString: config.DATABASE_URL, max: 10 }),
+        pool: new pg.Pool({
+          connectionString: config.DATABASE_URL,
+          max: 10,
+          types: { getTypeParser: (oid, format) => postgresParser(oid) ?? pg.types.getTypeParser(oid, format) },
+        }),
       });
     }
 
@@ -53,6 +61,18 @@ async function createDialect(config: Config): Promise<Dialect> {
       });
     }
   }
+}
+
+/**
+ * How the values `pg` reads differently from the other drivers are read instead.
+ *
+ * It hands a `bigint` back as a string, so a quota plus a file size would join
+ * two texts, and it parses JSON, which the repositories do themselves.
+ */
+export function postgresParser(oid: number): ((value: string) => unknown) | undefined {
+  if (oid === INT8) return Number;
+  if (oid === JSONB) return (value) => value;
+  return undefined;
 }
 
 export interface DatabaseHandle {

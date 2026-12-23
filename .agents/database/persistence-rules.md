@@ -9,7 +9,7 @@ related:
   - "[[0001-query-builder-over-orm]]"
 source-paths:
   - src/db/
-updated: 2026-12-05
+updated: 2026-12-23
 ---
 
 # Persistence Rules
@@ -35,6 +35,10 @@ The table reference is `wiki/information/data-model.md`.
 * **Nothing outside `src/db/` knows which provider is running.** Dialect differences live in
   `src/db/types.ts` and the plugins in `src/db/plugins.ts`. A repository that branches on the
   provider has put the knowledge in the wrong place.
+* **Write a boolean as `true` or `false` in a migration, never `1` or `0`.** PostgreSQL refuses
+  the number; the other three accept both. `test/postgresql.test.ts` checks the statements.
+* **`pg` reads `bigint` and JSON through `postgresParser`** in `src/db/dialect.ts`, so they reach
+  a repository as a number and as text, as SQLite gives them.
 * **Each driver is imported only inside its own branch** of `src/db/dialect.ts`
   (`better-sqlite3`, `pg`, `mysql2`).
 * **New auto-numbered rows go through `insertSerial`** in `src/db/serial.ts`, which uses
