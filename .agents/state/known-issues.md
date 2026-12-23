@@ -20,11 +20,11 @@ updated: 2026-12-23
 - **Symptom:** nothing keeps it in step with the migrations; drift is caught only where `test/db-constraints.test.ts` looks.
 - **Evidence:** [[persistence-rules]]
 
-## A new PostgreSQL database cannot be migrated ^postgresql-boolean-default
+## Audit trails are probably unreadable on MySQL and MariaDB ^mysql-json-parsed
 
-- **Where:** `src/db/migrations/001-initial.ts`, the `is_primary` and `is_latest` columns
-- **Symptom:** the first start on an empty PostgreSQL database fails with `column "is_primary" is of type boolean but default expression is of type integer`, because the default is written as `0`.
-- **Evidence:** [[2026-12-23-skill-item-length]]
+- **Where:** `src/db/dialect.ts`, the `mysql2` pool, and `src/modules/audit/routes.ts`
+- **Symptom:** not reproduced. `mysql2` parses JSON columns by default and the audit routes parse them again, which answered 500 on PostgreSQL before `postgresParser`.
+- **Evidence:** [[2026-12-23-postgresql-support]]
 
 ## The disk storage driver is single-instance ^disk-storage
 

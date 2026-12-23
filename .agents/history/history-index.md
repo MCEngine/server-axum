@@ -10,6 +10,7 @@ updated: 2026-12-23
 
 ## 2026
 
+- 2026-12-23: [[2026-12-23-postgresql-support|PostgreSQL Support Task Record]]
 - 2026-12-23: [[2026-12-23-skill-item-length|Skill Item Length Task Record]]
 - 2026-12-14: [[2026-12-14-convert-skills-to-skill-md|Convert Skills To SKILL.md]]
 - 2026-12-06: [[2026-12-06-realm-multiverse-access|Realm and Multiverse Access Task Record]]
