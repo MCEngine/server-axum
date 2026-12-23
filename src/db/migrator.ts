@@ -18,6 +18,7 @@ import { migration013AccountMembership } from './migrations/013-account-membersh
 import { migration014RealmAccess } from './migrations/014-realm-access.js';
 import { migration015RealmInstances } from './migrations/015-realm-instances.js';
 import { migration016WorldBundles } from './migrations/016-world-bundles.js';
+import { migration017SkillItems } from './migrations/017-skill-items.js';
 
 /**
  * The migrations, in order, as a literal list.
@@ -45,6 +46,7 @@ export function migrations(types: DialectTypes): Record<string, Migration> {
     '014-realm-access': migration014RealmAccess(types),
     '015-realm-instances': migration015RealmInstances(types),
     '016-world-bundles': migration016WorldBundles(types),
+    '017-skill-items': migration017SkillItems(types),
   };
 }
 

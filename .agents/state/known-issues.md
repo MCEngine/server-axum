@@ -3,7 +3,7 @@ name: Known Issues
 description: Known bugs, limitations, and technical debt currently present in the repository.
 tags:
   - agents/state
-updated: 2026-12-05
+updated: 2026-12-23
 ---
 
 # Known Issues
@@ -19,6 +19,12 @@ updated: 2026-12-05
 - **Where:** `src/db/schema.ts`
 - **Symptom:** nothing keeps it in step with the migrations; drift is caught only where `test/db-constraints.test.ts` looks.
 - **Evidence:** [[persistence-rules]]
+
+## A new PostgreSQL database cannot be migrated ^postgresql-boolean-default
+
+- **Where:** `src/db/migrations/001-initial.ts`, the `is_primary` and `is_latest` columns
+- **Symptom:** the first start on an empty PostgreSQL database fails with `column "is_primary" is of type boolean but default expression is of type integer`, because the default is written as `0`.
+- **Evidence:** [[2026-12-23-skill-item-length]]
 
 ## The disk storage driver is single-instance ^disk-storage
 

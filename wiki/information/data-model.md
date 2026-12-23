@@ -462,7 +462,7 @@ never stored), `scopes` (comma separated route families or `*`), `created_at`, `
 | `mcidentity_player_profession_progress` | (`player_uuid`, `profession_code`) | `level` and `exp`, kept while another profession is worn |
 | `mcidentity_profession_logs` | auto-numbered `id` | `player_uuid`, `profession_code`, `action_type` |
 | `mcidentity_skills`, `mcidentity_runes` | `system_code` | The add-ons' catalogues |
-| `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | No foreign key: an add-on may write before the core plugin's player row lands |
+| `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | `item_code` holds a whole serialized item for a skill (long text) and a code of at most 255 characters for a rune. No foreign key: an add-on may write before the core plugin's player row lands |
 | `mcidentity_cosmetics` | `player_uuid` | `skin` and `aura` |
 
 ### MCEconomy, Market and SlayerRewards

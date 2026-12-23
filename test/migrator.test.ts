@@ -152,3 +152,34 @@ describe('010-central-universe', () => {
     }
   });
 });
+
+describe('017-skill-items', () => {
+  it('keeps the equipped skills both ways, and lets go of an item only the wider column holds', async () => {
+    const t = await freshDatabase();
+    const equipped = async () =>
+      (await sql<{ slot: number; item_code: string }>`
+        select slot, item_code from mcidentity_equipped_skills order by slot`.execute(t.db)).rows;
+    const columnType = async () =>
+      (await sql<{ type: string }>`
+        select lower(type) as type from pragma_table_info('mcidentity_equipped_skills') where name = 'item_code'`.execute(t.db)).rows[0]!.type;
+    try {
+      const all = migrations(dialectTypes('sqlite'));
+      const migration = all['017-skill-items']!;
+      const later = Object.keys(all).filter((name) => name > '017-skill-items').reverse();
+      for (const name of later) await all[name]!.down!(t.db);
+      const long = 'x'.repeat(300);
+      await sql`insert into mcidentity_equipped_skills (player_uuid, slot, item_code, updated_at)
+        values ('p1', 0, 'dash', '2026-01-01T00:00:00.000Z'), ('p1', 1, ${long}, '2026-01-01T00:00:00.000Z')`.execute(t.db);
+
+      await migration.down!(t.db);
+      expect(await columnType()).toBe('varchar(255)');
+      expect(await equipped()).toEqual([{ slot: 0, item_code: 'dash' }]);
+
+      await migration.up(t.db);
+      expect(await columnType()).toBe('text');
+      expect(await equipped()).toEqual([{ slot: 0, item_code: 'dash' }]);
+    } finally {
+      await t.destroy();
+    }
+  });
+});

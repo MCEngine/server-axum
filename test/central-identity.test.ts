@@ -142,6 +142,16 @@ describe('central MCIdentity routes', () => {
       expect((await s.get(`/v1/identities/${PLAYER}/skills`)).body).toEqual({ '2': 'leap' });
     });
 
+    it('keeps a whole serialized skill item, which is far longer than a code', async () => {
+      const skillItem = 'rO0ABXNy'.repeat(10_000);
+      await s.put(`/v1/identities/${PLAYER}/skills/0`, { skillItem }).expect(204);
+      expect((await s.get(`/v1/identities/${PLAYER}/skills`)).body).toEqual({ '0': skillItem });
+    });
+
+    it('refuses a rune code longer than its column', async () => {
+      await s.put(`/v1/identities/${PLAYER}/runes/0`, { runeCode: 'r'.repeat(256) }).expect(400);
+    });
+
     it('keeps runes in the same shape, under runeCode', async () => {
       await s.post('/v1/runes', { systemCode: 'fire', displayName: 'Fire', item: null }).expect(204);
       await s.put(`/v1/identities/${PLAYER}/runes/1`, { runeCode: 'fire' }).expect(204);
