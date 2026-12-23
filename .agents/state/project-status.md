@@ -9,7 +9,7 @@ updated: 2026-12-23
 # Project Status
 
 > [!abstract] Snapshot
-> Version 0.8.0. The platform API and the central plugin routes are implemented, with post-quantum issued keys. There is no CI workflow. The git history carries no tags in this clone.
+> Version 0.8.1. The platform API and the central plugin routes are implemented, with post-quantum issued keys. There is no CI workflow. The git history carries no tags in this clone.
 
 ## Implemented Capabilities
 
@@ -30,7 +30,7 @@ updated: 2026-12-23
 
 ## Versions and Environment
 
-- `version` `0.8.0` and `engines.node` `>=22` in `package.json`; dependencies pinned by `package-lock.json`.
+- `version` `0.8.1` and `engines.node` `>=22` in `package.json`; dependencies pinned by `package-lock.json`.
 - Base image `node:22-bookworm-slim` in `Dockerfile`.
 
 ## Last Change

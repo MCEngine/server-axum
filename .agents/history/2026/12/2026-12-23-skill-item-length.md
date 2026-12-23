@@ -28,3 +28,7 @@ MCIdentitySkills stores the serialized item in a slot. The route and the column 
 - Verified: `npm run check` (422 tests) and `npm run build`. On PostgreSQL 16, migrations `003` and `017` ran alone, up, down and up again, with a 90,000 character item. MySQL and MariaDB were not run.
 - Found: a new PostgreSQL database fails at `001-initial`, see [[known-issues#^postgresql-boolean-default]]. Not changed here.
 - Left: `PUT` replaces whatever is in the slot, and the client reads the slots first, so two servers equipping the same slot at once can still overwrite each other.
+
+### Task 2: release/0.8.1
+
+- `version` in `package.json` and `package-lock.json` from `0.8.0` to `0.8.1`, and the changelog in `wiki/logs/0/8/1/`.
