@@ -1,9 +1,8 @@
-//! Minecraft servers and what they should run.
+//! Minecraft servers, what they run, and what they should run.
 
-use axum::Router;
+mod repository;
+mod routes;
+mod service;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
+pub use service::FleetService;
