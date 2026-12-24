@@ -1,86 +1,78 @@
 # Local Setup
 
-[← Back to README](../../README.md)
+[Back to README](../../README.md)
+
+How to build, run and test the server from source.
 
 ## Requirements
 
-- **Node 22 or newer.** `package.json` declares it, and the code uses `node:crypto`'s
-  `randomUUID` and ES2023 language features.
-- **npm 10 or newer**, which ships with Node 22.
+- **Rust 1.100 or newer**, from [rustup](https://rustup.rs). `Cargo.toml` names the version.
+- **A C compiler**, because SQLite and the TLS library are compiled with the server. On Debian and Ubuntu:
+  `apt-get install build-essential`.
 
-Nothing else. The default database profile is SQLite in a local file, so there is no server
-to install before the suite runs.
+No database server is needed. The default is SQLite in a file.
 
-## Install and run
+## Run
 
 ```bash
-npm install
-cp .env.example .env      # then set JWT_SECRET to something at least 32 characters
-npm run dev               # watch mode on http://localhost:3000
+export JWT_SECRET="$(openssl rand -hex 32)"
+cargo run
 ```
 
-`npm run dev` uses `tsx`, so TypeScript runs directly with no build step between an edit and
-a reload.
+The server listens on `http://localhost:3000`. It makes `dev.sqlite` and `storage/` in the current folder; both
+are ignored by git.
 
-## Commands
+The server does not read a `.env` file. To keep your settings in one, copy `.env.example` to `.env`, change
+`JWT_SECRET`, and load it into the shell:
+
+```bash
+set -a; . ./.env; set +a
+cargo run
+```
+
+[Environment Variables](env.md) explains every key.
+
+## Commands of the Binary
 
 | Command | What it does |
 |---|---|
-| `npm run check` | Typecheck, then the full test suite. **This is what "verify" means here.** |
-| `npm run typecheck` | `tsc --noEmit` over `src/` and `test/` |
-| `npm test` | Vitest, once |
-| `npm run test:watch` | Vitest, watching |
-| `npm run build` | Compiles `src/` to `dist/` |
-| `npm start` | Runs the compiled output — what production runs |
-| `npm run dev` | Watch mode, no build step |
+| `server-axum` | Migrates the database and serves |
+| `server-axum healthcheck` | Exits with 0 when the server on `PORT` of this machine is ready |
+| `server-axum central-key create\|list\|revoke` | Manages the keys of the [central plugin routes](../information/central-api.md#keys) |
 
-## Configuration
+`cargo run --` followed by the same arguments does the same from source.
 
-Every environment variable is listed in [`env.md`](env.md) and validated once at startup by
-`src/config.ts`. A missing or malformed value fails the process immediately, naming the key.
-
-There is no fallback to a default secret. `JWT_SECRET` has no default on purpose: a service
-that boots with a well-known signing key is worse than one that refuses to boot.
-
-## Verifying the service by hand
+## Test
 
 ```bash
-npm run build
-JWT_SECRET=$(openssl rand -base64 36) PORT=3999 node dist/index.js
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
+
+The tests start the server in their own process and need no free port. A test of the database runs on SQLite, and
+also on each server one of these variables names. The user in the address must be allowed to create databases.
 
 ```bash
-curl -s localhost:3999/health          # {"status":"ok"}
-curl -s localhost:3999/health/ready    # {"status":"ready","checks":[]}
-curl -s localhost:3999/nope            # the error envelope, 404 route_not_found
-curl -sI localhost:3999/health | grep -i x-request-id
+export TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres
+export TEST_MYSQL_URL=mysql://test:test@127.0.0.1:3306/mysql
+export TEST_MARIADB_URL=mysql://test:test@127.0.0.1:3307/mysql
 ```
 
-`/health` and `/health/ready` are deliberately different: liveness checks nothing, because an
-orchestrator restarts what fails it and restarting does not fix an unreachable database.
-Readiness checks every dependency, so a blip takes the instance out of rotation instead.
+Without a variable, the tests of that database do nothing and still pass.
+
+One module on its own: `cargo test --test server news::`.
 
 ## Layout
 
 | Path | What is in it |
 |---|---|
-| `src/config.ts` | The environment schema. Every key the service reads is here and nowhere else. |
-| `src/errors.ts` | `ApiError` and the constructors for each status the contract defines. |
-| `src/app.ts` | Builds the Express app from its dependencies. Never listens. |
-| `src/index.ts` | Loads config, builds the app, listens, and shuts down gracefully. |
-| `src/http/` | Middleware: the request id, and the error handler. |
-| `src/routes/` | One file per route group. |
-| `src/lib/` | Small shared pieces with no HTTP knowledge. |
-| `test/` | Vitest suites, plus `helpers.ts` for building an app per suite. |
-
-**`createApp()` takes its dependencies as arguments and never binds a port.** That is what
-lets a suite build an app with a failing readiness probe, or a recording logger, and drive it
-in-process — no port, no shared state between files, no cleanup.
-
-## Testing
-
-Suites live in `test/` and are named for the unit they cover. `test/helpers.ts` builds a
-config and an app for a suite; use it rather than mutating `process.env`, which is shared
-state that leaks between files.
-
-`npm run check` is the gate. A change is not finished until it passes.
+| `src/main.rs` | Starts, listens and stops |
+| `src/app.rs` | Puts the routes together |
+| `src/config.rs` | Every environment variable |
+| `src/http/` | Request bodies, validation, uploads, errors, `ETag` |
+| `src/modules/` | One folder for each part of the API; the plugin families are under `central/` |
+| `src/db/` | Statements, the four databases, and the migrations |
+| `src/storage/` | Uploaded files |
+| `src/cli/` | The `central-key` command |
+| `tests/server/` | Tests of the whole server |

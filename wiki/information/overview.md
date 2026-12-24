@@ -1,61 +1,43 @@
 # Project Overview
 
-`@mcengine/server-expressjs` is the central server behind **MCPluginManager**. It is an
-Express service, and it is the only one of the three repositories that holds state.
+[Back to README](../../README.md)
 
-## The three repositories
+`server-axum` is the central server of MCPluginManager and of the MCEngine Minecraft plugins. Until version 0.8.2 it
+was written in TypeScript and named `server-expressjs`.
 
-| Repository | Package | Role |
+## Who Calls It
+
+| Client | What it is | API |
 |---|---|---|
-| [`MCEngine/plugin-manager`](https://github.com/MCEngine/plugin-manager) | — | The Minecraft plugin. Runs on a SpigotMC, PaperMC or Folia server and applies changes to that server's `plugins/` directory. |
-| [`MCEngine/server-expressjs`](https://github.com/MCEngine/server-expressjs) | `@mcengine/server-expressjs` | This service. Accounts, the artifact catalogue, tokens, and the fleet control plane. |
-| [`MCEngine/client-reactjs`](https://github.com/MCEngine/client-reactjs) | `@mcengine/client-reactjs` | The web panel a person publishes and administers through. |
+| [`MCEngine/plugin-manager`](https://github.com/MCEngine/plugin-manager) | The plugin that installs and updates the plugins of a Minecraft server | [`/api/v1`](api-contract.md) |
+| [`MCEngine/client-reactjs`](https://github.com/MCEngine/client-reactjs) | The web panel, where people publish jars and manage servers | [`/api/v1`](api-contract.md) |
+| CI jobs | Publish a version with a token | [`/api/v1`](api-contract.md) |
+| The MCEngine plugins, such as MCEconomy, MCIdentity and MCRealm | Keep their data here with `database.type: central` | [Central Plugin API](central-api.md) |
 
-Both of the others are HTTP clients of this one. Nothing talks to the database except this
-service.
+All of them speak HTTP. Only this server touches the database.
 
-## What it is for
+## What It Is For
 
-A Minecraft server operator running twenty plugins across four servers has no good way to
-answer "which of these is out of date, and where". A plugin author publishing a new jar has
-no good way to get it onto those servers other than telling people to download it.
+A Minecraft server operator with twenty plugins on four servers cannot easily tell which of them is out of date, and
+where. The author of a plugin cannot easily bring a new jar to those servers. Organizations publish versioned jars
+here, each server reports what it has installed, and the operator says in the panel what it should have. The plugin on
+each server then does the difference.
 
-This service is the middle of that: organizations publish versioned jars to it, servers
-register with it and report what they currently have installed, and an operator uses the
-panel to say what each server *should* have. The plugin on each server reconciles the two.
+A network of several servers has a second need: a player who changes servers wants to find the same money, items and
+levels. The central plugin routes keep that data in one place.
 
-## The four surfaces
+## The Parts
 
-**Namespaces.** An account is either a `user` or an `org`, and both are namespaces with a
-unique lowercase handle. A user signs in — by password or through an OAuth identity — and
-each device holds its own session, so signing in on a second machine or a second browser
-profile does not evict the first. Only an `org` publishes; a user who wants to publish
-creates one and becomes its single owner.
+- **Accounts.** A user or an organization, each with a unique handle. A user signs in with a password, and each device
+  has a session of its own. Only an organization publishes.
+- **Catalogue.** An organization owns products. A version of a product has exactly one jar, with its checksum and the
+  platforms and Minecraft versions it runs on.
+- **API tokens.** What a server or a CI job uses in place of a password. A token has scopes and can be revoked.
+- **Fleet.** The registered Minecraft servers, the plugins they reported, and the versions they should have.
+- **News.** Articles for the front page of the panel.
+- **Central plugin data.** One family of routes and tables for each MCEngine plugin, and the central brain that answers
+  questions of MCAgents.
 
-**The catalogue.** An org publishes a **product**, and a product carries exactly one jar per
-version. Two jars means two products, which is why the constraint is in the schema rather
-than in a handler. Product ids are unique across every org, because the API addresses
-products by id and a globally unique id needs no org qualifier. Each version records its
-own checksum, its compatibility with a platform and a Minecraft version, and an optional
-source repository URL that the product page shows only when it is set.
+## What It Does Not Do
 
-**Tokens.** A Minecraft server does not log in as a person. It carries a scoped API token,
-created in the panel and stored only as a digest, which authorizes downloads and fleet
-reports and can be revoked without touching anyone's password.
-
-**The fleet.** A registered server reports its installed plugins and their versions; the
-panel writes back a desired version. The difference between the two is the work the plugin
-has to do, and every check, download, install and removal is recorded as an event.
-
-## What this service does not do
-
-It does not host Minecraft servers, it does not execute anything it stores, and it does not
-modify a jar it is given. It validates uploads, stores them under generated keys, and serves
-them back byte-for-byte to a caller holding a valid token.
-
-## Status
-
-Pre-release at `0.0.0`. At the time of writing the repository carries the agent instruction
-system and this documentation; the runtime, the schema and the routes are being added task
-by task. `.agents/architecture/repository-map.md` is the page that says what exists right
-now, and it is updated by each task as that task makes something true.
+It does not host Minecraft servers. It never runs, unpacks or changes a file it stores.
