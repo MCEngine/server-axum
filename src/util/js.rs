@@ -36,11 +36,7 @@ pub fn number(text: &str) -> f64 {
 
 /// A float as `JSON.stringify` writes it: without a fraction when it has none.
 pub fn json_number(value: f64) -> Value {
-    if value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
-        (value as i64).into()
-    } else {
-        value.into()
-    }
+    if value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 { (value as i64).into() } else { value.into() }
 }
 
 /// Reads `64.0` as `64` throughout a value, because JavaScript has one kind of number.

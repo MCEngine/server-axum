@@ -28,17 +28,16 @@ pub fn writable_directories(config: &Config) -> Vec<(PathBuf, &'static str)> {
 /// neither the path nor the reason, and the reason is almost always ownership.
 pub fn ensure_writable_directory(directory: &Path, what: &str) -> Result<(), String> {
     let probe = directory.join(format!(".writable-{}", ulid()));
-    fs::create_dir_all(directory)
-        .and_then(|()| fs::write(&probe, []))
-        .and_then(|()| fs::remove_file(&probe))
-        .map_err(|reason| {
+    fs::create_dir_all(directory).and_then(|()| fs::write(&probe, [])).and_then(|()| fs::remove_file(&probe)).map_err(
+        |reason| {
             format!(
                 "{what} is not writable: {}. This service runs as an unprivileged user, so every directory it \
                  writes to must be owned by that user \u{2014} a volume mounted here as root will fail this check even \
                  though the configuration is correct. ({reason})",
                 directory.display()
             )
-        })
+        },
+    )
 }
 
 #[cfg(test)]
@@ -55,7 +54,8 @@ mod tests {
 
     #[test]
     fn has_no_sqlite_directory_when_the_database_is_elsewhere() {
-        let postgres = test_config(&[("DATABASE_PROVIDER", "postgresql"), ("DATABASE_URL", "postgres://u:p@db:5432/x")]);
+        let postgres =
+            test_config(&[("DATABASE_PROVIDER", "postgresql"), ("DATABASE_URL", "postgres://u:p@db:5432/x")]);
         assert_eq!(sqlite_directory(&postgres), None);
         assert_eq!(writable_directories(&postgres).len(), 1);
     }

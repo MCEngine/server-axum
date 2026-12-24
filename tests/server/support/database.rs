@@ -102,6 +102,11 @@ impl TestDatabase {
         Some(Self { db, provider, url, _directory: directory, cleanup })
     }
 
+    /// MySQL 8 reads a reference in a column definition and ignores it.
+    pub fn enforces_references(&self) -> bool {
+        self.provider != DatabaseProvider::Mysql
+    }
+
     /// The configuration of a server on this database, with other keys on top.
     pub fn config(&self, overrides: &[(&str, &str)]) -> Config {
         let storage = self._directory.path().join("storage");

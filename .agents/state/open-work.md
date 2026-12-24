@@ -3,14 +3,15 @@ name: Open Work
 description: Work that is in progress or planned for this repository, with the evidence for each item.
 tags:
   - agents/state
-updated: 2026-12-06
+updated: 2026-12-24
 ---
 
 # Open Work
 
 ## In Progress
 
-- None.
+- [ ] Port the remaining modules from `legacy-ts/`, then delete it. evidence: [[module-porting]]
+- [ ] Rewrite the wiki, `README.md` and `skills/` for the Rust server and its new name. evidence: [[0009-rust-and-axum]]
 
 ## Planned
 

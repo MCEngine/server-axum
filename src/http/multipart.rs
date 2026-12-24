@@ -36,11 +36,8 @@ pub async fn read_multipart(request: Request<Body>, max_file_bytes: u64) -> Resu
     }
     let boundary = multer::parse_boundary(content_type).map_err(malformed)?;
     // The parts are measured below, so a reason can be given for each.
-    let mut parts = multer::Multipart::with_constraints(
-        request.into_body().into_data_stream(),
-        boundary,
-        Constraints::new(),
-    );
+    let mut parts =
+        multer::Multipart::with_constraints(request.into_body().into_data_stream(), boundary, Constraints::new());
 
     let mut fields = HashMap::new();
     let mut file = None;

@@ -1,52 +1,36 @@
 ---
 name: Persistence Rules
-description: Rules for the Kysely persistence layer in src/db of server-expressjs, covering schema constraints, migrations and the four SQL providers.
+description: Rules for the sqlx layer in src/db of server-axum, covering statements, rows, migrations and the four SQL providers.
 tags:
   - agents/domain
   - area/database
 related:
   - "[Add a Database Migration](../skills/add-migration/SKILL.md)"
-  - "[[0001-query-builder-over-orm]]"
+  - "[[0010-own-layer-over-sqlx]]"
 source-paths:
   - src/db/
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Persistence Rules
 
-Rules for the Kysely layer in `src/db/`. The table reference is `wiki/information/data-model.md`.
-
-The persistence layer is Kysely with hand-written migrations over SQLite, PostgreSQL, MySQL
-and MariaDB. Why not Prisma:
-[[0001-query-builder-over-orm]].
-The table reference is `wiki/information/data-model.md`.
+One set of statements runs on SQLite, PostgreSQL, MySQL 8 and MariaDB. The table reference is `wiki/information/data-model.md`.
 
 ## Rules
 
-* **A rule the schema can carry, the schema carries.** Use partial unique indexes and
-  `CHECK` constraints, not handler code. A rule that lives only in a handler is one a later
-  refactor routes around without failing a test.
-* **`src/db/schema.ts` is hand-written and nothing generates it.** Nothing keeps it in step
-  with the migrations. `test/db-constraints.test.ts` has one case per schema rule and is what
-  catches drift, but only where it looks.
-* **A migration is never edited after it has shipped.** Add a new file under
-  `src/db/migrations/` and append it to the literal list in `src/db/migrator.ts`, so adding
-  one is a visible diff.
-* **Nothing outside `src/db/` knows which provider is running.** Dialect differences live in
-  `src/db/types.ts` and the plugins in `src/db/plugins.ts`. A repository that branches on the
-  provider has put the knowledge in the wrong place.
-* **Write a boolean as `true` or `false` in a migration, never `1` or `0`.** PostgreSQL refuses
-  the number; the other three accept both. `test/postgresql.test.ts` checks the statements.
-* **`pg` reads `bigint` and JSON through `postgresParser`** in `src/db/dialect.ts`, so they reach
-  a repository as a number and as text, as SQLite gives them.
-* **Each driver is imported only inside its own branch** of `src/db/dialect.ts`
-  (`better-sqlite3`, `pg`, `mysql2`).
-* **New auto-numbered rows go through `insertSerial`** in `src/db/serial.ts`, which uses
-  `RETURNING` or the insert id, whichever the engine has.
+* **A rule the schema can carry, the schema carries.** Use unique indexes and `check` constraints, not handler code. `tests/server/constraints.rs` has a case per rule.
+* **A migration is never edited after it has shipped.** Add `src/db/migrations/{NNN}-{name}.sql` and append it to the list in `src/db/migrator.rs`.
+* **Nothing outside `src/db/` knows which provider runs.** Differences live in `src/db/engine/` and in the placeholders of a migration.
+* **Statements are lower-case portable SQL with `?`**, made with `sql`, `insert` and `update` of `crate::db`. Values are bound, never written into the text.
+* **Rows are read into structs by column name.** A column named `is_*` or `has_*` is a boolean, JSON columns arrive as JSON text, times as `Timestamp`.
+* **`execute` answers how many rows were found**, on every provider.
+* **A new auto-numbered row goes through `insert_serial`.**
+* **The bookkeeping tables are those of Kysely** (`kysely_migration`, `kysely_migration_lock`), so a database of the TypeScript server opens unchanged. ^kysely-tables
 
-## SQLite gotchas
+## Traps
 
-* Its driver refuses to bind a boolean and it has no boolean type, so `src/db/plugins.ts`
-  rewrites booleans to integers going in and back on the way out.
-* `PRAGMA foreign_keys` is off by default. `dialect.ts` turns it on. Without it every foreign
-  key is decorative and the constraint suite would pass against a database enforcing nothing.
+* SQLite has one connection. Inside a transaction every call goes to the transaction, or it waits for itself.
+* `PRAGMA foreign_keys` is off by default in SQLite; `src/db/engine/sqlite.rs` turns it on.
+* MySQL 8 reads a reference in a column definition and ignores it. MariaDB, PostgreSQL and SQLite enforce it.
+* MySQL and MariaDB compare texts without case, so `check (handle = lower(handle))` holds nothing back there.
+* PostgreSQL uses an index on a `char(26)` column only when the bound value has no type; the engine binds text that way.

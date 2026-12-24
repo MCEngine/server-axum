@@ -49,7 +49,7 @@ Outcome: `AGENTS.md` and `.agents/**` stay accurate after every change to this r
 ## Steps
 
 1. Before the task, read `AGENTS.md`, then the three state files, then the docs whose `source-paths` cover the paths you will touch.
-2. While working, update the owning doc as soon as a change makes it wrong. Keep these in step in the same commit: `/api/v1` with `wiki/information/api-contract.md`, central routes with `wiki/information/central-api.md`, tables with `wiki/information/data-model.md`, variables with `src/config.ts`, `.env.example` and `wiki/environments/env.md`, the Dockerfile with `wiki/environments/deployment.md`, upload or fetch guards with `wiki/security/`.
+2. While working, update the owning doc as soon as a change makes it wrong. Keep these in step in the same commit: `/api/v1` with `wiki/information/api-contract.md`, central routes with `wiki/information/central-api.md`, tables with `wiki/information/data-model.md`, variables with `src/config.rs`, `.env.example` and `wiki/environments/env.md`, the Dockerfile with `wiki/environments/deployment.md`, upload or fetch guards with `wiki/security/`.
 3. When you add, move or remove an agent file, fix `AGENTS.md` and every wikilink to it.
 4. At the end, write `history/{YYYY}/{MM}/{YYYY-MM-DD}-{slug}.md` and add it to the top of `history-index.md`.
 5. Update `project-status.md` (snapshot, health, Last Change), remove finished items from `open-work.md` and fixed items from `known-issues.md`, and set `updated` with `date +%F`.

@@ -1,6 +1,6 @@
 ---
 name: Project Status
-description: Current state of the server-expressjs repository, including implemented capabilities, build and test health, and versions, as last verified.
+description: Current state of the server-axum repository, including implemented capabilities, build and test health, and versions, as last verified.
 tags:
   - agents/state
 updated: 2026-12-24
@@ -9,31 +9,29 @@ updated: 2026-12-24
 # Project Status
 
 > [!abstract] Snapshot
-> Version 0.8.2. The platform API and the central plugin routes are implemented, with post-quantum issued keys. There is no CI workflow. The git history carries no tags in this clone.
+> Version 0.8.2. The server is being rewritten in Rust. The foundation is done and the feature modules are being ported from `legacy-ts/`: [[module-porting]]. There is no CI workflow.
 
-## Implemented Capabilities
+## Implemented in Rust
 
-- Accounts, organizations, sessions and scoped tokens: complete, see [[domain-invariants]] and [[security-invariants]]
-- Product catalogue with jar inspection, versions addressed by path: complete, see [[0002-version-addressed-by-path]]
-- Fleet control plane, audit trails, external source resolver, news: complete, see [[repository-map]]
-- Central plugin routes behind `MCCENTRAL_SERVER_API_KEY` (MCIdentity family, economy family, MCAgents, MCMembership, MCAgents chat, MCPackage, MCLog, MCStory, MCMultiverse, MCRealm) and the `ask_global` brain: complete, see `wiki/information/central-api.md`
-- Post-quantum issued central keys, rate limit, world and realm open, close and access rules, memberships, MCRealm instances, leases, tickets and world bundles: complete, see [[2026-12-06-realm-multiverse-access]]
-- Skills for users of the server in `skills/`: complete
-- Optional demo account: complete, see [[0007-demo-account]]
-- Container image: complete, see [[container-image]]
+- Configuration, request pipeline, errors, validation, uploads, storage, health, meta: complete, see [[app-structure]]
+- Database layer and migrations 001 to 021 on four providers: complete, see [[persistence-rules]]
+- Sessions, API tokens, the demo account, and the services of `identity` and `audit`: complete, without their routes
+- Central keys, signatures, replay guard, rate limit, the `central-key` command: complete
+- News: complete
+- Container image: written, see [[container-image]]
+
+## Still Only in TypeScript
+
+- Routes of `auth`, `identity` and `audit`; `product`, `source`, `fleet`; every central family; the brain.
 
 ## Build and Test Health
 
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
-| Typecheck and tests | `npm run check` | pass, 424 tests | 2026-12-24 |
-| Build | `npm run build` | pass | 2026-12-24 |
-
-## Versions and Environment
-
-- `version` `0.8.2` and `engines.node` `>=22` in `package.json`; dependencies pinned by `package-lock.json`.
-- Base image `node:22-bookworm-slim` in `Dockerfile`.
+| Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-24 |
+| Tests, four databases | `cargo test` | pass, 163 tests | 2026-12-24 |
+| Audit | `cargo audit` | nothing reported | 2026-12-24 |
 
 ## Last Change
 
-- [[2026-12-24-agent-skills|2026-12-24 Agent Skills]]
+- [[2026-12-24-rust-foundation|2026-12-24 Rust Foundation]]

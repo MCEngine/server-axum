@@ -7,11 +7,11 @@ tags:
 related:
   - "[[domain-invariants]]"
 source-paths:
-  - src/lib/zip.ts
-  - src/lib/net.ts
-  - src/storage/index.ts
-  - src/modules/auth/middleware.ts
-  - src/modules/product/jar.ts
+  - src/util/zip.rs
+  - src/util/net.rs
+  - src/storage/mod.rs
+  - src/modules/auth/actor.rs
+  - src/modules/product/jar.rs
 updated: 2026-12-05
 ---
 
@@ -23,13 +23,13 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
 
 * **Never build a filesystem path from user input.** Uploaded filenames are stored as data.
   The path a file is written to is an opaque key from `generateStorageKey()` in
-  `src/storage/index.ts`. This is the whole path-traversal defence and it has no exceptions.
+  `src/storage/mod.rs`. This is the whole path-traversal defence and it has no exceptions.
 * **MCRealm world bundles (`src/modules/central/mcrealm/bundles/`) are stored as given and
   never unpacked**, streamed through `Storage.putStream` with a byte cap.
-* **`src/lib/zip.ts` never decompresses, and must not start.** Every fact the upload path
+* **`src/util/zip.rs` never decompresses, and must not start.** Every fact the upload path
   needs is in the central directory. Extracting to learn a size is how a zip bomb wins.
-* **The nine ordered upload checks live in `src/modules/product/jar.ts`.**
-* **`/sources/resolve` goes through the private-range check in `src/lib/net.ts`**, which keeps
+* **The nine ordered upload checks live in `src/modules/product/jar.rs`.**
+* **`/sources/resolve` goes through the private-range check in `src/util/net.rs`**, which keeps
   it from being SSRF.
 
 ## Secrets
@@ -40,7 +40,7 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
 * A token is returned by exactly one route, once, at creation.
 * Central API keys (`src/modules/central/keys/`) are ML-DSA-65 key pairs: only the public key
   is stored, `npm run central-key -- create` prints the seed once, and every request is signed
-  with a timestamp and a nonce that `replayGuard.ts` refuses to see twice. Verify the
+  with a timestamp and a nonce that `replay_guard.rs` refuses to see twice. Verify the
   signature before admitting the nonce, so an unsigned request cannot burn one.
 
 ## Sign-in
@@ -53,13 +53,13 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
 
 ## Guards
 
-`requireSession` and `requireScope` in `src/modules/auth/middleware.ts` are different guards.
+`Session` and `require_scope` in `src/modules/auth/actor.rs` are different guards.
 A person's session satisfies any scope. An API token satisfies only what it was granted, and
 is refused where a person is required, so a leaked CI credential cannot mint itself a wider
 one.
 
-`requireCentralKey` in `src/modules/central/guard.ts` guards the central plugin routes. The
+`require_central_key` in `src/modules/central/guard.rs` guards the central plugin routes. The
 master key (`MCCENTRAL_SERVER_API_KEY`, bearer) opens every family; an issued key's signature
 opens only its scopes.
-Central bodies are built with `strictObject` from `src/modules/central/http.ts`, so unknown
+Central bodies are read with `fields.strict()`, so unknown
 fields are refused; keep new central schemas on it.

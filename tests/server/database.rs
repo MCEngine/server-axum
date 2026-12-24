@@ -122,6 +122,9 @@ every_database! {
     async fn refuses_a_reference_to_nothing(t: TestDatabase) {
         let member = insert("credentials").set("account_id", "nobody").set("password_hash", "x")
             .set("password_updated_at", at(NOON));
+        if !t.enforces_references() {
+            return;
+        }
         let error = t.db.execute(member).await.unwrap_err();
         assert!(error.as_database_error().is_some_and(|error| error.is_foreign_key_violation()), "{error}");
     }

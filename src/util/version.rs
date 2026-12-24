@@ -28,8 +28,7 @@ pub fn normalize_version(version: &str) -> String {
     let trimmed = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
     let (core, suffix) = trimmed.split_once('-').unwrap_or((trimmed, ""));
     let mut segments = core.split('.').map(leading_number);
-    let padded: Vec<String> =
-        (0..MAX_SEGMENTS).map(|_| format!("{:05}", segments.next().unwrap_or(0))).collect();
+    let padded: Vec<String> = (0..MAX_SEGMENTS).map(|_| format!("{:05}", segments.next().unwrap_or(0))).collect();
     format!("{}|{suffix}", padded.join("."))
 }
 

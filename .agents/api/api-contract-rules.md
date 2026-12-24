@@ -31,7 +31,7 @@ updated: 2026-12-05
 | A `/api/v1` route, payload or error shape | `wiki/information/api-contract.md` |
 | A central plugin route | `wiki/information/central-api.md` |
 | A table, column or constraint | `wiki/information/data-model.md` |
-| An environment variable | `src/config.ts`, `.env.example`, `wiki/environments/env.md` |
+| An environment variable | `src/config.rs`, `.env.example`, `wiki/environments/env.md` |
 | The Dockerfile or the volume layout | `wiki/environments/deployment.md` |
 | An upload or external-fetch guard | `wiki/security/artifact-upload.md` or `wiki/security/external-fetch.md` |
 | A file under `.agents/` | `AGENTS.md` and the wikilinks to it: [Maintain Agent Docs](../skills/maintain-agent-docs/SKILL.md) |

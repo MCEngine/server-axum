@@ -56,11 +56,8 @@ async fn answer(routes: Router, logger: Logger, request: Request) -> Response {
         },
         Err(error) => error.into_response(),
     };
-    let response = if response.status() == StatusCode::METHOD_NOT_ALLOWED {
-        no_route().await.into_response()
-    } else {
-        response
-    };
+    let response =
+        if response.status() == StatusCode::METHOD_NOT_ALLOWED { no_route().await.into_response() } else { response };
     let response = match response.extensions().get::<Raised>() {
         Some(Raised(error)) => envelope(error, &context, &logger),
         None => response,
@@ -153,10 +150,7 @@ fn envelope(error: &Error, context: &RequestContext, logger: &Logger) -> Respons
             &**error
         }
         Error::Internal(cause) => {
-            logger.error(
-                "unhandled error",
-                json!({ "requestId": context.id, "path": context.path(), "error": cause }),
-            );
+            logger.error("unhandled error", json!({ "requestId": context.id, "path": context.path(), "error": cause }));
             &ApiError {
                 status: StatusCode::INTERNAL_SERVER_ERROR,
                 code: "internal_error",
@@ -202,7 +196,8 @@ impl Conditions {
 /// Gives a JSON answer its entity tag, and answers 304 when the caller already has it.
 /// A stream is left alone.
 async fn tag(response: Response, conditions: &Conditions) -> Response {
-    let is_json = response.headers().get(CONTENT_TYPE).is_some_and(|value| value.as_bytes().starts_with(b"application/json"));
+    let is_json =
+        response.headers().get(CONTENT_TYPE).is_some_and(|value| value.as_bytes().starts_with(b"application/json"));
     if !is_json || response.body().size_hint().exact().is_none() {
         return response;
     }

@@ -53,7 +53,10 @@ impl Logger {
     }
 
     pub fn lines(&self) -> Vec<LogLine> {
-        self.recorded.as_ref().map(|lines| lines.lock().unwrap_or_else(PoisonError::into_inner).clone()).unwrap_or_default()
+        self.recorded
+            .as_ref()
+            .map(|lines| lines.lock().unwrap_or_else(PoisonError::into_inner).clone())
+            .unwrap_or_default()
     }
 
     /// `fields` is a JSON object, written after the level, the time and the message.

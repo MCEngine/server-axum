@@ -1,6 +1,6 @@
 ---
 name: add-environment-variable
-description: Adds a configuration key to the Zod schema in src/config.ts and passes it to the code that needs it. Use when a new setting is required.
+description: Adds a configuration key to src/config.rs and passes it to the code that needs it. Use when a new setting is required.
 metadata:
   tags: agents/skill area/config
   related: "app-structure testing-rules api-contract-rules"
@@ -17,21 +17,12 @@ Outcome: A validated environment key, documented and tested.
 
 ## Steps
 
-1. **Declare it.** Add the key to the `schema` object in `src/config.ts` with its type,
-   bounds and default, and a doc comment saying what it does. A key that is optional when
-   blank follows the `MCCENTRAL_SERVER_API_KEY` pattern.
-2. **Pass it in.** Read it from the `Config` object in `src/index.ts` (when building a
-   service) or in `createApp` in `src/app.ts` (when mounting a router), and hand it on as an
-   argument. Never read `process.env` anywhere else.
-3. **Writable paths.** A key that names a directory must be covered by the writability check
-   and, when the image defaults it, sit under a declared `VOLUME`. See the guards:
-   `test/image.test.ts` checks the `Dockerfile` defaults, `test/writable.test.ts` the check in `src/lib/writable.ts`.
-4. **Test it.** Add cases to `test/config.test.ts` through `loadConfig` with a literal
-   environment, never by mutating `process.env`.
-5. **Document it.** Add it to `.env.example` and `wiki/environments/env.md` in the same
-   commit, and to `wiki/environments/deployment.md` if the image sets it.
-   An operator-facing key also goes in `skills/server-expressjs-run-server/SKILL.md`.
+1. **Declare it.** Add a field to `Config` in `src/config.rs` and read it in `Config::load` with its bounds and default.
+2. **Use it** through `app.config`. Nothing else reads the environment.
+3. **Writable paths.** A key that names a directory belongs in `writable_directories` in `src/util/writable.rs`, and its default in the `Dockerfile` belongs under the volume.
+4. **Test it** in `mod tests` of `src/config.rs` with `test_config(&[("KEY", "value")])`.
+5. **Document it** in `.env.example` and `wiki/environments/env.md` in the same commit, and in `wiki/environments/deployment.md` if the image sets it. A key for operators also goes in the published skill that runs the server, in `skills/`.
 
 ## Verification
 
-- `npm run check` (type check, then the Vitest suite) exits 0. It needs Node 22 and `npm ci`.
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass.

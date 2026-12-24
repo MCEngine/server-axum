@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use futures_util::{StreamExt, TryStreamExt};
 use futures_util::stream::BoxStream;
+use futures_util::{StreamExt, TryStreamExt};
 use url::{Host, Url};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -26,12 +26,12 @@ fn is_private_v4(address: Ipv4Addr) -> bool {
     let [a, b, ..] = address.octets();
     match a {
         0 | 10 | 127 => true,
-        100 => (64..=127).contains(&b),        // carrier-grade NAT
-        169 => b == 254,                       // link-local
-        172 => (16..=31).contains(&b),         // private
-        192 => b == 168 || b == 0,             // private, protocol assignments
-        198 => b == 18 || b == 19,             // benchmarking
-        _ => a >= 224,                         // multicast, reserved, broadcast
+        100 => (64..=127).contains(&b), // carrier-grade NAT
+        169 => b == 254,                // link-local
+        172 => (16..=31).contains(&b),  // private
+        192 => b == 168 || b == 0,      // private, protocol assignments
+        198 => b == 18 || b == 19,      // benchmarking
+        _ => a >= 224,                  // multicast, reserved, broadcast
     }
 }
 
@@ -109,9 +109,7 @@ pub async fn assert_fetchable(raw_url: &str, internet: &dyn Internet) -> Result<
         _ => None,
     };
     match (literal, url.host_str()) {
-        (Some(address), _) if is_private_address(address) => {
-            Err(UnsafeUrl("That address is not publicly routable."))
-        }
+        (Some(address), _) if is_private_address(address) => Err(UnsafeUrl("That address is not publicly routable.")),
         (Some(_), _) => Ok(url),
         (None, Some(host)) => assert_public_name(host, internet).await.map(|()| url),
         (None, None) => Err(UnsafeUrl("That is not a valid URL.")),
@@ -156,8 +154,20 @@ mod tests {
     #[test]
     fn tells_private_addresses_from_public_ones() {
         for address in [
-            "127.0.0.1", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254",
-            "0.0.0.0", "100.64.0.1", "224.0.0.1", "::1", "fe80::1", "fd00::1", "::ffff:127.0.0.1", "::ffff:7f00:1",
+            "127.0.0.1",
+            "10.0.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "100.64.0.1",
+            "224.0.0.1",
+            "::1",
+            "fe80::1",
+            "fd00::1",
+            "::ffff:127.0.0.1",
+            "::ffff:7f00:1",
         ] {
             assert!(is_private_address(address.parse().unwrap()), "{address}");
         }
