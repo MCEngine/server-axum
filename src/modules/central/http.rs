@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 use crate::error::Error;
 use crate::http::{Params, Validated};
@@ -48,7 +49,7 @@ pub fn int_param(name: &str, value: &str) -> Result<i64, Error> {
 }
 
 /// An account as the central families key it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountKey {
     pub account_type: String,
     pub account_uuid: String,
