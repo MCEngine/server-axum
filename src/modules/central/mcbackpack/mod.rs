@@ -1,9 +1,7 @@
-//! MCBackpack: the routes under `/api/mcbackpack`.
+//! MCBackpack: the routes under `/api/mcbackpack`, the storage of the MCBackpack plugin.
 
-use axum::Router;
+mod repository;
+mod routes;
+mod service;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
