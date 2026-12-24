@@ -1,9 +1,8 @@
-//! MCLog: the routes under `/api/mclog`.
+//! The log of MCLog, one for the whole network and embedded for search. The brain searches it
+//! too.
 
-use axum::Router;
+mod repository;
+mod routes;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use repository::search;
+pub use routes::routes;
