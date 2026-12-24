@@ -3,7 +3,7 @@ name: Project Status
 description: Current state of the server-expressjs repository, including implemented capabilities, build and test health, and versions, as last verified.
 tags:
   - agents/state
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # Project Status
@@ -18,6 +18,7 @@ updated: 2026-12-23
 - Fleet control plane, audit trails, external source resolver, news: complete, see [[repository-map]]
 - Central plugin routes behind `MCCENTRAL_SERVER_API_KEY` (MCIdentity family, economy family, MCAgents, MCMembership, MCAgents chat, MCPackage, MCLog, MCStory, MCMultiverse, MCRealm) and the `ask_global` brain: complete, see `wiki/information/central-api.md`
 - Post-quantum issued central keys, rate limit, world and realm open, close and access rules, memberships, MCRealm instances, leases, tickets and world bundles: complete, see [[2026-12-06-realm-multiverse-access]]
+- Skills for users of the server in `skills/`: complete
 - Optional demo account: complete, see [[0007-demo-account]]
 - Container image: complete, see [[container-image]]
 
@@ -25,8 +26,8 @@ updated: 2026-12-23
 
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
-| Typecheck and tests | `npm run check` | pass, 424 tests | 2026-12-23 |
-| Build | `npm run build` | pass | 2026-12-23 |
+| Typecheck and tests | `npm run check` | pass, 424 tests | 2026-12-24 |
+| Build | `npm run build` | pass | 2026-12-24 |
 
 ## Versions and Environment
 
@@ -35,4 +36,4 @@ updated: 2026-12-23
 
 ## Last Change
 
-- [[2026-12-23-postgresql-support|PostgreSQL Support Task Record]]
+- [[2026-12-24-agent-skills|2026-12-24 Agent Skills]]

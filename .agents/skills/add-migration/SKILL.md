@@ -4,7 +4,7 @@ description: Adds a table, column or constraint through a new Kysely migration t
 metadata:
   tags: agents/skill area/database
   related: "persistence-rules testing-rules"
-  updated: "2026-12-14"
+  updated: "2026-12-24"
 ---
 
 # Add a Database Migration
@@ -20,6 +20,8 @@ Outcome: A registered migration with typed schema and constraint tests.
 1. **Create the file.** Add `src/db/migrations/{NNN}-{name}.ts` with the next number,
    exporting `migration{NNN}{Name}(t: DialectTypes): Migration` as the existing files do.
    Never edit a migration that has already shipped.
+   A rule the schema can carry (partial unique index, `CHECK`) belongs in the schema. Write booleans as
+   `true` or `false`, never `1` or `0`.
 2. **Use the dialect types.** Take column types from `t` (`t.id`, `t.timestamp`, `t.text`,
    `t.json`, `t.serial` and the rest in `src/db/types.ts`) through `sql.raw(...)`, and guard
    partial indexes with `t.supportsPartialIndex`. Never branch on the provider in the file.
@@ -29,14 +31,9 @@ Outcome: A registered migration with typed schema and constraint tests.
    `Database` interface. Nothing generates this file.
 5. **Test it.** Add one case per schema rule to `test/db-constraints.test.ts`, and a
    `describe('{NNN}-{name}')` block in `test/migrator.test.ts` when the migration moves
-   existing rows. See [[testing-rules|Testing Rules]].
+   existing rows. Never mutate `process.env`; the test database is a real file, not `:memory:`.
 6. **Document it.** Update `wiki/information/data-model.md` in the same commit.
 
 ## Verification
 
-- `npm run check` passes ([Run the Checks](../run-the-checks/SKILL.md)).
-
-## Related
-
-- [[persistence-rules]]
-- [[testing-rules]]
+- `npm run check` (type check, then the Vitest suite) exits 0. It needs Node 22 and `npm ci`.

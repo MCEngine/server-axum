@@ -3,13 +3,14 @@ name: History Index
 description: Reverse-chronological index of all change records for this repository.
 tags:
   - agents/history
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 # History Index
 
 ## 2026
 
+- 2026-12-24: [[2026-12-24-agent-skills|Agent Skills]]
 - 2026-12-23: [[2026-12-23-postgresql-support|PostgreSQL Support Task Record]]
 - 2026-12-23: [[2026-12-23-skill-item-length|Skill Item Length Task Record]]
 - 2026-12-14: [[2026-12-14-convert-skills-to-skill-md|Convert Skills To SKILL.md]]
