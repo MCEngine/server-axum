@@ -1,0 +1,58 @@
+[package]
+name = "mcengine-server-axum"
+version = "0.8.2"
+edition = "2024"
+rust-version = "1.100"
+description = "Central server for MCPluginManager: account namespaces, the artifact catalogue, scoped tokens, the fleet control plane, and central storage for the MCEngine plugins."
+license = "MIT"
+repository = "https://github.com/MCEngine/server-axum"
+publish = false
+
+[lib]
+name = "server_axum"
+
+[[bin]]
+name = "server-axum"
+path = "src/main.rs"
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "query", "matched-path"] }
+base64 = "0.23"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+fips204 = { version = "0.5", default-features = false, features = ["default-rng", "ml-dsa-65"] }
+futures-util = "0.3"
+http-body-util = "0.1"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+multer = "3"
+rand = "0.10"
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "json"] }
+scrypt = { version = "0.12", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.11"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "sqlite", "postgres", "mysql", "mysql-rsa", "chrono", "json"] }
+subtle = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+unicode-normalization = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Password hashing takes seconds in an unoptimised build.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true
