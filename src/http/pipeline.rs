@@ -30,6 +30,8 @@ const MEGABYTE: usize = 1024 * 1024;
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 const JSON: HeaderValue = HeaderValue::from_static("application/json; charset=utf-8");
 
+/// The longest text of an address, which is what the columns for one hold.
+const MAX_IP: usize = 45;
 /// The plugins that save whole inventories, passes or transcripts in one request.
 const LARGE_BODIES: [&str; 5] =
     ["/api/mcmultiverse", "/api/mcrealm", "/api/mcpass", "/api/mcbackpack", "/api/mcagents-chat"];
@@ -82,7 +84,7 @@ fn context_of(request: &Request) -> RequestContext {
         id: id.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
         method: request.method().clone(),
         path_and_query: request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned(),
-        ip: forwarded.filter(|ip| !ip.is_empty()).map(str::to_owned).or(connection),
+        ip: forwarded.filter(|ip| (1..=MAX_IP).contains(&ip.len())).map(str::to_owned).or(connection),
     }
 }
 
