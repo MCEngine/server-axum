@@ -146,6 +146,16 @@ impl Db {
         self.fetch_optional(statement).await?.ok_or(Error::RowNotFound)
     }
 
+    /// Inserts one row unless its unique key is taken, and answers whether it did.
+    ///
+    /// Not for a transaction: PostgreSQL gives up on one after a refused statement.
+    pub async fn insert_if_new(&self, row: Insert) -> Result<bool, Error> {
+        match self.execute(row).await {
+            Err(Error::Database(error)) if error.is_unique_violation() => Ok(false),
+            result => result.map(|_| true),
+        }
+    }
+
     /// Inserts one row and answers the number the database gave its `id`.
     pub async fn insert_serial(&self, row: Insert) -> Result<i64, Error> {
         #[derive(serde::Deserialize)]

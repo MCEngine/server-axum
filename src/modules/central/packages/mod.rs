@@ -1,9 +1,7 @@
-//! MCPackage: the routes under `/api/mcpackage`.
+//! What MCPackage installed on each game server. A server is known by the id MCPackage makes
+//! once in its data folder.
 
-use axum::Router;
+mod repository;
+mod routes;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;

@@ -39,9 +39,9 @@ fn product_row(id: &str, org: &str, slug: &str) -> Insert {
     stamped(row.set("summary", "A product.").set("kind", "bukkit_plugin").set("visibility", "public"))
 }
 
-fn version_row(id: &str, product: &str) -> Insert {
-    let row = insert("product_versions").set("id", id).set("product_id", product).set("version", "1.0.0");
-    let row = row.set("version_norm", normalize_version("1.0.0")).set("channel", "release").set("is_latest", false);
+fn version_row(id: &str, product: &str, version: &str, channel: &str, is_latest: bool) -> Insert {
+    let row = insert("product_versions").set("id", id).set("product_id", product).set("version", version);
+    let row = row.set("version_norm", normalize_version(version)).set("channel", channel).set("is_latest", is_latest);
     row.set("published_at", now()).set("created_at", now())
 }
 
@@ -91,8 +91,11 @@ every_database! {
         }
         let (product, version) = (ulid(), ulid());
         accepts(&t.db, product_row(&product, &org, "tool")).await;
-        accepts(&t.db, version_row(&version, &product)).await;
-        refuses(&t.db, version_row(&ulid(), &product)).await;
+        accepts(&t.db, version_row(&version, &product, "1.0.0", "release", false)).await;
+        refuses(&t.db, version_row(&ulid(), &product, "1.0.0", "release", false)).await;
+        let other = ulid();
+        accepts(&t.db, product_row(&other, &org, "other")).await;
+        accepts(&t.db, version_row(&ulid(), &other, "1.0.0", "release", false)).await;
 
         let file = |name: &str, size: i64| {
             let row = insert("product_files").set("version_id", version.as_str()).set("file_name", name);
@@ -103,6 +106,16 @@ every_database! {
         refuses(&t.db, file("empty.jar", 0)).await;
         accepts(&t.db, file("one.jar", 1024)).await;
         refuses(&t.db, file("two.jar", 1024)).await;
+    }
+
+    async fn a_channel_has_one_latest_version(t: TestDatabase) {
+        let org = account(&t.db, "org", "acme").await;
+        let product = ulid();
+        accepts(&t.db, product_row(&product, &org, "tool")).await;
+        let latest = |version: &str, channel: &str| version_row(&ulid(), &product, version, channel, true);
+        accepts(&t.db, latest("1.0.0", "release")).await;
+        accepts(&t.db, latest("1.1.0-beta", "beta")).await;
+        refuses(&t.db, latest("1.0.1", "release")).await;
     }
 
     async fn a_plugin_is_on_a_server_once(t: TestDatabase) {

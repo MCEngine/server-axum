@@ -1,9 +1,14 @@
 //! The artifact catalogue: products, versions and files.
 
-use axum::Router;
+mod jar;
+mod repository;
+mod routes;
+mod service;
+mod validation;
+mod view;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use jar::{inspect_jar, safe_file_name};
+pub use routes::routes;
+pub use service::ProductService;
+pub use validation::KINDS;
+pub use view::jar_response;
