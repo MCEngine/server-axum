@@ -1,9 +1,7 @@
-//! MCAchievement: the routes under `/api/mcachievement`.
+//! MCAchievement: the routes under `/api/mcachievement`, the storage of the MCAchievement
+//! plugin.
 
-use axum::Router;
+mod repository;
+mod routes;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
