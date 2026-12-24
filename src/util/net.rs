@@ -248,7 +248,9 @@ mod tests {
         ] {
             assert!(is_private_address(address.parse().unwrap()), "{address}");
         }
-        for address in ["93.184.216.34", "8.8.8.8", "172.32.0.1", "64:ff9b::808:808", "2606:2800:220:1:248:1893:25c8:1946"] {
+        for address in
+            ["93.184.216.34", "8.8.8.8", "172.32.0.1", "64:ff9b::808:808", "2606:2800:220:1:248:1893:25c8:1946"]
+        {
             assert!(!is_private_address(address.parse().unwrap()), "{address}");
         }
     }

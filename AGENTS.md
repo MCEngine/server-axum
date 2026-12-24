@@ -31,7 +31,6 @@ updated: 2026-12-24
 | `src/db/` | Statements, providers, migrations |
 | `src/storage/` | Artifact storage drivers |
 | `tests/server/` | Tests of the whole server and their helpers |
-| `legacy-ts/` | The TypeScript server that is being ported |
 | `skills/` | Published skills for users of the server, one job per file |
 | `wiki/` | Human docs and changelogs (`wiki/logs/`) |
 
@@ -51,7 +50,7 @@ updated: 2026-12-24
 
 - [Repository Map](.agents/architecture/repository-map.md): layout, stack, absent features
 - [Application Structure](.agents/architecture/app-structure.md): composition, layering, errors
-- [Module Porting](.agents/architecture/module-porting.md): how the remaining TypeScript modules are ported
+- [Module Conventions](.agents/architecture/module-conventions.md): how a feature module is written
 - [API Contract Rules](.agents/api/api-contract-rules.md): contract and docs that move
 - [Persistence Rules](.agents/database/persistence-rules.md): schema, migrations, providers
 - [Security Invariants](.agents/security/security-invariants.md): rules never to relax

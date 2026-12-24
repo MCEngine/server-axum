@@ -6,6 +6,7 @@ tags:
   - area/architecture
 related:
   - "[[app-structure]]"
+  - "[[module-conventions]]"
   - "[Run the Checks](../skills/run-the-checks/SKILL.md)"
   - "[[container-image]]"
 source-paths:
@@ -16,7 +17,7 @@ updated: 2026-12-24
 
 # Repository Map
 
-`MCEngine/server-axum` (until the rename: `MCEngine/server-expressjs`), crate `mcengine-server-axum`, binary `server-axum`, MIT license, is the central server behind MCPluginManager. Human overview: `wiki/information/overview.md`.
+`MCEngine/server-axum` (before 1.0.0: `MCEngine/server-expressjs`, written in TypeScript), crate `mcengine-server-axum`, binary `server-axum`, MIT license, is the central server behind MCPluginManager. Human overview: `wiki/information/overview.md`.
 
 ## Identity
 
@@ -58,14 +59,12 @@ updated: 2026-12-24
 | `src/modules/news/` | News, written by `NEWS_AUTHORS` |
 | `src/modules/central/` | One folder per plugin family, `keys/` and the guard, behind `MCCENTRAL_SERVER_API_KEY` |
 | `tests/server/` | Tests of the whole server: [[testing-rules]] |
-| `legacy-ts/` | The TypeScript server that is being ported: [[module-porting]] |
 | `wiki/` | Human documentation |
 
 ## Deliberately Absent
 
 - Rate limiting under `/api/v1`, though the contract specifies the limits. Central routes have it.
 - Artifact signing.
-- Redirect re-validation and a DNS-pinning fetch agent for external fetches.
 - An OAuth provider redirect. `link_identity` and `sign_in_with_identity` exist.
 - A CORS layer: [[0008-no-cors-layer]].
 - A CI workflow. There is no `.github/` directory.

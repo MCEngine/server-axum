@@ -25,3 +25,51 @@ updated: 2026-12-24
 - **Where:** `src/storage/`
 - **Symptom:** artifacts written to disk are not shared between instances.
 - **Evidence:** [[repository-map]]
+
+## A wallet balance is written whole ^set-wallet
+
+- **Where:** `src/modules/central/economy/`
+- **Symptom:** two game servers that both read a balance and then set it can lose one change. A fix is a relative action and an MCEconomy that uses it.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## Sources of Modrinth, Hangar and GitHub releases always fail ^sources
+
+- **Where:** `src/modules/source/`
+- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`. Mirrors are kept in memory and are gone after a restart.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## Sessions are not revoked when a refresh token is reused ^refresh-reuse
+
+- **Where:** `src/modules/auth/`
+- **Symptom:** a rotated refresh token is refused, but its session stays. The refresh cookie always lasts 30 days, whatever the token lifetime is.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## Unlisted products open to every read token ^unlisted
+
+- **Where:** `src/modules/product/`
+- **Symptom:** any token with `artifact:read` can download an unlisted product when it knows the address.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## Released names can be taken at once ^released-names
+
+- **Where:** `src/modules/identity/`
+- **Symptom:** a handle or slug that was given up is free immediately. A second email address can never become the primary one.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## Large numbers and NUL characters end in 500 ^numbers
+
+- **Where:** `src/modules/`
+- **Symptom:** a number over 32 bits for an `integer` column, a NUL character on PostgreSQL, and a plugin id over 64 characters are database errors and not 400.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## A jar stays in the storage when the database fails ^orphan-jar
+
+- **Where:** `src/modules/product/`
+- **Symptom:** an upload stores the file first. When the insert fails, nothing deletes it.
+- **Evidence:** [[2026-12-24-rust-server]]
+
+## Ids that differ only by case are one on MySQL and MariaDB ^case
+
+- **Where:** `src/modules/central/`
+- **Symptom:** the columns compare without case, so for example the achievements `First` and `first` share a row.
+- **Evidence:** [[2026-12-24-rust-server]]

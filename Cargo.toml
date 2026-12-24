@@ -1,6 +1,6 @@
 [package]
 name = "mcengine-server-axum"
-version = "0.8.2"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Central server for MCPluginManager: account namespaces, the artifact catalogue, scoped tokens, the fleet control plane, and central storage for the MCEngine plugins."

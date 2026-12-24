@@ -1,6 +1,6 @@
 ---
 name: API Contract Rules
-description: The HTTP API is a contract for the clients of server-expressjs, and the docs that must change in the same commit as a route, schema, variable or guard.
+description: The HTTP API is a contract for the clients of server-axum, and the docs that must change in the same commit as a route, schema, variable or guard.
 tags:
   - agents/domain
   - area/api

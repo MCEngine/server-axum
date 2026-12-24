@@ -1,6 +1,6 @@
 ---
 name: Security Invariants
-description: The security rules server-expressjs must never relax, covering storage paths, secret hashing, sign-in, guards and jar inspection.
+description: The security rules server-axum must never relax, covering storage paths, secret hashing, sign-in, guards and jar inspection.
 tags:
   - agents/domain
   - area/security
@@ -12,7 +12,7 @@ source-paths:
   - src/storage/mod.rs
   - src/modules/auth/actor.rs
   - src/modules/product/jar.rs
-updated: 2026-12-05
+updated: 2026-12-24
 ---
 
 # Security Invariants
@@ -22,24 +22,25 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
 ## Paths and uploads
 
 * **Never build a filesystem path from user input.** Uploaded filenames are stored as data.
-  The path a file is written to is an opaque key from `generateStorageKey()` in
+  The path a file is written to is an opaque key from `generate_key()` in
   `src/storage/mod.rs`. This is the whole path-traversal defence and it has no exceptions.
 * **MCRealm world bundles (`src/modules/central/mcrealm/bundles/`) are stored as given and
-  never unpacked**, streamed through `Storage.putStream` with a byte cap.
+  never unpacked**, streamed through `Storage::put_stream` with a byte cap.
 * **`src/util/zip.rs` never decompresses, and must not start.** Every fact the upload path
   needs is in the central directory. Extracting to learn a size is how a zip bomb wins.
 * **The nine ordered upload checks live in `src/modules/product/jar.rs`.**
 * **`/sources/resolve` goes through the private-range check in `src/util/net.rs`**, which keeps
-  it from being SSRF.
+  it from being SSRF. The check runs on the address, on every redirect, and again on the
+  addresses the connection uses. The central brain uses the same check and follows no redirect.
 
 ## Secrets
 
-* Passwords are hashed with scrypt from `node:crypto`, which needs no native build.
+* Passwords are hashed with scrypt (`src/modules/auth/password.rs`).
 * API tokens and refresh tokens are stored as SHA-256 digests, with a separate non-secret
   prefix for lookup and display.
 * A token is returned by exactly one route, once, at creation.
 * Central API keys (`src/modules/central/keys/`) are ML-DSA-65 key pairs: only the public key
-  is stored, `npm run central-key -- create` prints the seed once, and every request is signed
+  is stored, `server-axum central-key create` prints the seed once, and every request is signed
   with a timestamp and a nonce that `replay_guard.rs` refuses to see twice. Verify the
   signature before admitting the nonce, so an unsigned request cannot burn one.
 

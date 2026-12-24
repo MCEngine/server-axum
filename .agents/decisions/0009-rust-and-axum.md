@@ -17,7 +17,7 @@ The owner asked for the Express server to become a Rust server, in the repositor
 
 - One crate with one binary, `server-axum`, on axum and Tokio. The modules keep the names they had.
 - The contract stays: HTTP paths, answers and error codes, environment variables (also `NODE_ENV`), the SQL schema with its migration table, and the formats of passwords, tokens, central keys and stored artifacts. An existing database and volume open unchanged.
-- The TypeScript code stays in `legacy-ts/` as the reference while modules are ported, and leaves with the last one.
+- The TypeScript code is deleted once every module is ported. It is in the history before 1.0.0.
 
 ## Consequences
 

@@ -27,6 +27,11 @@ One set of statements runs on SQLite, PostgreSQL, MySQL 8 and MariaDB. The table
 * **A new auto-numbered row goes through `insert_serial`.**
 * **The bookkeeping tables are those of Kysely** (`kysely_migration`, `kysely_migration_lock`), so a database of the TypeScript server opens unchanged. ^kysely-tables
 
+* **The unique key decides who came first.** Use `Db::insert_if_new`, or an upsert that locks the row, and read afterwards. A read before the insert is a race that ends in a 500.
+* **No upsert on a table with a second unique key.** MySQL and MariaDB then update the row of the other key.
+* **Texts over 64 KB are `{long_text}`**, which is `longtext` on MySQL and MariaDB and `text` elsewhere. See migration 022.
+* **Transactions are READ COMMITTED on MySQL and MariaDB**, as on PostgreSQL. With their default, a read after a waiting lock still shows the old rows.
+
 ## Traps
 
 * SQLite has one connection. Inside a transaction every call goes to the transaction, or it waits for itself.

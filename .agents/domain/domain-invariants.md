@@ -1,6 +1,6 @@
 ---
 name: Domain Invariants
-description: The account, organization and catalogue rules of server-expressjs that are domain facts, not permission checks to relax.
+description: The account, organization and catalogue rules of server-axum that are domain facts, not permission checks to relax.
 tags:
   - agents/domain
   - area/domain

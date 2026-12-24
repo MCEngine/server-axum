@@ -16,7 +16,7 @@ related:
 - Moved the TypeScript server to `legacy-ts/` and added the crate `mcengine-server-axum` with the binary `server-axum`.
 - Ported the configuration, the request pipeline, the database layer with every migration, storage, sessions and tokens, the services of `identity`, `auth` and `audit`, the central keys and their guard, `news`, health and meta.
 - Added tables and scopes for MCPass, MCBackpack and MCAchievement (migrations 018 to 020), and account types of 50 characters in every family (021).
-- The other modules are wired stubs: [[module-porting]].
+- The other modules are wired stubs: [[module-conventions]].
 - The image is built from `rust` and runs on `debian:trixie-slim`.
 
 ## Verification
