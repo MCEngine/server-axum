@@ -116,7 +116,8 @@ impl<'a> Fields<'a> {
         self.field(name).choice(options)
     }
 
-    /// A whole number in a query string, where every value is text.
+    /// A whole number in a query string, where every value is text. In a body it also
+    /// takes a JSON number, as `z.coerce.number()` did.
     pub fn query_int(&mut self, name: &str) -> Validated<'_, i64> {
         self.field(name).query_int()
     }
@@ -263,7 +264,12 @@ impl<'a> Slot<'a> {
 
     pub fn query_int(self) -> Validated<'a, i64> {
         let read = self.read_reporting("number".into(), 0, |slot, value| {
-            let number = value.as_str().map_or(f64::NAN, js::number);
+            let number = match value {
+                Value::String(text) => js::number(text),
+                Value::Number(number) => number.as_f64().unwrap_or(f64::NAN),
+                Value::Bool(flag) => f64::from(u8::from(*flag)),
+                _ => f64::NAN,
+            };
             if number.is_nan() {
                 return slot.refuse("Expected number, received nan");
             }
@@ -594,6 +600,7 @@ mod tests {
         assert_eq!(fields.choice("kind", &["a", "b"]).required(), "b");
         assert_eq!(fields.whole_number("long").required(), i64::MAX);
         assert_eq!(fields.whole_number("count").required(), 3);
+        assert_eq!(fields.query_int("count").required(), 3);
         assert_eq!(fields.text("gone").patch(), Some(None));
         assert_eq!(fields.text("absent").patch(), None);
         assert_eq!(fields.text("absent").default("x".into()), "x");
