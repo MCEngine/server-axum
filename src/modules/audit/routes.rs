@@ -9,6 +9,7 @@ use super::service::{AuditRow, AuditService, FleetRow, Trail};
 use crate::error::{Error, Result};
 use crate::http::{Params, Query};
 use crate::modules::auth::Session;
+use crate::modules::fleet::FleetService;
 use crate::modules::identity::{IdentityService, OrgRole};
 use crate::state::AppState;
 
@@ -69,13 +70,12 @@ async fn own(State(audit): State<AuditService>, Session(actor): Session, query: 
 /// What a Minecraft server did, for its owner.
 async fn of_server(
     State(audit): State<AuditService>,
+    State(fleet): State<FleetService>,
     Session(actor): Session,
     Params(id): Params<String>,
     query: Query,
 ) -> Result<Json<Value>> {
-    if !audit.owns_server(&actor.account_id, &id).await? {
-        return Err(Error::not_found("server_not_found", "No such server."));
-    }
+    fleet.require_server(&id, &actor.account_id).await?;
     let page = Page::of(&query)?;
     let rows = audit.read_fleet(&id, page.limit, page.cursor.as_deref()).await?;
     page.answer(&rows, |row| &row.id, fleet_view)

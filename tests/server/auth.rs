@@ -8,6 +8,7 @@ use server_axum::db::sql;
 use server_axum::modules::auth::{AuthService, Credential, Device, NewApiToken, Scope};
 use server_axum::util::clock::Timestamp;
 
+use crate::product::{acme_tools, upload};
 use crate::support::database::every_database;
 use crate::support::server::{Answer, PASSWORD, Person, START, TestServer};
 
@@ -240,6 +241,22 @@ every_database! {
         server.delete(&path).by(&alice).expect(204).await;
         assert_eq!(server.get(ORG_TOKENS).by(&alice).expect(200).await, json!({ "data": [] }));
         assert!(auth.authenticate(text(&created["token"])).await.unwrap().is_none());
+    }
+
+    async fn a_token_of_an_organization_publishes_for_it_and_for_no_other(server: TestServer) {
+        let (alice, bob) = (server.register("alice").await, server.register("bob").await);
+        let tools = acme_tools(&server, &alice).await;
+        let other = json!({ "handle": "other", "displayName": "Other" });
+        server.post("/api/v1/orgs").by(&bob).json(other).expect(201).await;
+        let product = json!({
+            "slug": "other-tools", "orgHandle": "other", "name": "Tools", "summary": "Tools.", "kind": "bukkit_plugin",
+        });
+        server.post("/api/v1/products").by(&bob).json(product).expect(201).await;
+
+        // No membership names the organization: the token acts as the organization itself.
+        let token = mint(&server, &alice, ORG_TOKENS, "ci", &["artifact:write"]).await["token"].clone();
+        upload(&server, &tools, "1.0.0").bearer(text(&token)).expect(201).await;
+        upload(&server, "/api/v1/products/other-tools", "1.0.0").bearer(text(&token)).expect(404).await;
     }
 
     async fn only_an_admin_manages_the_tokens_of_an_organization(server: TestServer) {

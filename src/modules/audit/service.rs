@@ -173,13 +173,6 @@ impl AuditService {
         Ok(self.0.db.fetch_all(query).await?)
     }
 
-    /// Whether a Minecraft server belongs to an account.
-    pub async fn owns_server(&self, account_id: &str, server_id: &str) -> Result<bool> {
-        let query = sql("select id from minecraft_servers where id = ? and owner_account_id = ?");
-        let server: Option<Value> = self.0.db.fetch_optional(query.bind(server_id).bind(account_id)).await?;
-        Ok(server.is_some())
-    }
-
     /// The newest events of one server first, after `cursor`.
     pub async fn read_fleet(&self, server_id: &str, limit: i64, cursor: Option<&str>) -> Result<Vec<FleetRow>> {
         let columns = "id, server_id, product_id, version_id, action, detail, bytes_sent, created_at";

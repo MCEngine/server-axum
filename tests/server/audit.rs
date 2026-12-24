@@ -1,11 +1,11 @@
 //! Tests of `audit`.
 
 use serde_json::{Value, json};
-use server_axum::db::{insert, sql};
-use server_axum::modules::audit::{AuditEntry, AuditService, FleetAction, FleetEntry, SubjectType};
-use server_axum::modules::auth::AuthService;
+use server_axum::db::sql;
+use server_axum::modules::audit::{AuditEntry, AuditService, SubjectType};
 use server_axum::util::logger::LogLevel;
 
+use crate::product::{token, upload};
 use crate::support::database::every_database;
 use crate::support::server::{Person, START, TestServer};
 
@@ -98,50 +98,46 @@ every_database! {
         }
     }
 
-    async fn an_event_names_the_token_that_acted(server: TestServer) {
+    async fn the_whole_publishing_story_is_in_the_trail(server: TestServer) {
         let alice = server.register("alice").await;
-        let body = json!({ "name": "ci", "scopes": ["product:write"] });
-        let token = server.post("/api/v1/tokens").by(&alice).json(body).expect(201).await;
-        let auth = server.service::<AuthService>();
-        let machine = auth.authenticate(token["token"].as_str().unwrap()).await.unwrap().unwrap();
-        let entry = AuditEntry {
-            actor: Some(&machine),
-            subject: (SubjectType::Product, "tools"),
-            action: "product.created",
-            metadata: None,
-            ip: None,
-        };
-        server.service::<AuditService>().record(entry).await;
-        let events = trail(&server, &alice, "/api/v1/me/audit?limit=1").await;
-        assert_eq!((&events[0]["actor"], &events[0]["actor_token_id"]), (&json!("token"), &token["id"]));
-        assert_eq!(events[0]["actor_account_id"], alice.id);
-        assert!(events[0].get("metadata").is_none());
+        create_org(&server, &alice).await;
+        let ci = server.post("/api/v1/tokens").by(&alice);
+        let ci = ci.json(json!({ "name": "ci", "scopes": ["product:write", "artifact:write"] })).expect(201).await;
+        let tools = json!({
+            "slug": "acme-tools", "orgHandle": "acme", "name": "Tools", "summary": "Tools.", "kind": "bukkit_plugin",
+        });
+        let request = server.post("/api/v1/products").bearer(ci["token"].as_str().unwrap()).json(tools);
+        let product = format!("/api/v1/products/{}", request.expect(201).await["id"].as_str().unwrap());
+        upload(&server, &product, "1.0.0").by(&alice).expect(201).await;
+        server.delete(&product).by(&alice).json(json!({ "slug": "acme-tools" })).expect(204).await;
+
+        let events = trail(&server, &alice, "/api/v1/me/audit").await;
+        assert_eq!(actions(&events), [
+            "product.deleted", "product.version_published", "product.created", "token.created", "org.created",
+        ]);
+        // Knowing that a machine did this, and not a person, is often the point of looking.
+        let created = &events[2];
+        assert_eq!((&created["actor"], &created["actor_token_id"]), (&json!("token"), &ci["id"]));
+        assert_eq!((&created["actor_account_id"], &events[1]["actor"]), (&json!(alice.id), &json!("user")));
     }
 
-    async fn the_trail_of_a_server_is_for_its_owner(server: TestServer) {
+    async fn what_a_server_does_has_a_trail_of_its_own_for_its_owner(server: TestServer) {
         let (alice, bob) = (server.register("alice").await, server.register("bob").await);
-        let now = server.state.now();
-        let owned = insert("minecraft_servers").set("id", "server").set("owner_account_id", alice.id.as_str());
-        let owned = owned.set("server_key", "key").set("name", "survival").set("created_at", now).set("updated_at", now);
-        server.state.db.execute(owned).await.unwrap();
-        let failure = FleetEntry {
-            server_id: "server",
-            action: FleetAction::Failed,
-            product_id: None,
-            version_id: None,
-            detail: Some(json!({ "error": "checksum mismatch" })),
-            bytes_sent: Some(5),
-        };
-        server.service::<AuditService>().record_fleet(failure).await;
-        let path = "/api/v1/fleet/servers/server/events";
-        let mut page = server.get(path).by(&alice).expect(200).await;
-        page["data"][0].as_object_mut().unwrap().remove("id").unwrap();
-        let event = json!({
-            "action": "failed", "created_at": START, "bytes_sent": 5,
-            "detail": { "error": "checksum mismatch" },
-        });
-        assert_eq!(page, json!({ "data": [event], "next_cursor": null }));
-        server.get(path).by(&bob).expect_error(404, "server_not_found").await;
+        let token = token(&server, &alice, &["fleet:read", "fleet:write"]).await;
+        let registered = server.post("/api/v1/fleet/servers").bearer(&token).json(json!({ "name": "survival" }));
+        let path = format!("/api/v1/fleet/servers/{}", registered.expect(201).await["id"].as_str().unwrap());
+        let plugins = json!({ "plugins": [{ "pluginId": "Essentials", "version": "2.19.0" }] });
+        server.post(&format!("{path}/plugins")).bearer(&token).json(plugins).expect(204).await;
+        let failure = json!({ "pluginId": "Essentials", "state": "failed", "error": "checksum mismatch" });
+        server.post(&format!("{path}/events")).bearer(&token).json(failure).expect(204).await;
+
+        let events = trail(&server, &alice, &format!("{path}/events")).await;
+        assert_eq!(actions(&events), ["failed", "version_check"]);
+        assert_eq!((&events[0]["detail"]["error"], &events[0]["created_at"]), (&json!("checksum mismatch"), &json!(START)));
+        // Registering is something a person did, reporting something a server did.
+        assert_eq!(actions(&trail(&server, &alice, "/api/v1/me/audit").await), ["server.registered"]);
+
+        server.get(&format!("{path}/events")).by(&bob).expect_error(404, "server_not_found").await;
         server.get("/api/v1/fleet/servers/other/events").by(&alice).expect_error(404, "server_not_found").await;
     }
 }
