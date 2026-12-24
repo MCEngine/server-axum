@@ -13,6 +13,7 @@ use crate::state::AppState;
 
 pub use actor::{Actor, AnyActor, Credential, MaybeActor, Session, attach_actor};
 pub use demo::seed_demo_account;
+pub use password::{hash_password, verify_password};
 pub use repository::{ApiTokenRecord, IdentityProvider, SessionRecord};
 pub use service::{AuthService, Device, IssuedSession, NewApiToken, Registration};
 pub use tokens::Scope;
