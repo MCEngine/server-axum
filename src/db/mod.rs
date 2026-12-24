@@ -16,3 +16,8 @@ pub use migrator::{migrate_to, migrate_to_latest};
 pub use sqlx::Error;
 pub use statement::{Insert, Sql, Statement, Update, insert, sql, update};
 pub use value::Value;
+
+/// Whether a statement failed because another row holds one of its unique values.
+pub fn is_unique_violation(error: &Error) -> bool {
+    error.as_database_error().is_some_and(|error| error.is_unique_violation())
+}
