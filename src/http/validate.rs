@@ -11,9 +11,9 @@
 //! first and uses none before `finish` answered. The messages are those of zod, which
 //! clients already show.
 
-use std::cell::RefCell;
 use std::collections::HashSet;
 use std::fmt::Display;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -22,19 +22,24 @@ use crate::error::Error;
 use crate::util::clock::Timestamp;
 use crate::util::{checks, js};
 
-/// The whole of a validation: every issue, and whether a value had the wrong type.
+/// Every issue of one validation. The lock is never waited for: it is there because a
+/// handler has to be able to move between threads.
 #[derive(Default)]
 struct Issues {
-    list: RefCell<Vec<Value>>,
+    list: Mutex<Vec<Value>>,
 }
 
 impl Issues {
+    fn list(&self) -> MutexGuard<'_, Vec<Value>> {
+        self.list.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn add(&self, path: &str, message: impl Display) {
-        self.list.borrow_mut().push(json!({ "path": path, "message": message.to_string() }));
+        self.list().push(json!({ "path": path, "message": message.to_string() }));
     }
 
     fn into_error(self) -> Result<(), Error> {
-        let issues = self.list.into_inner();
+        let issues = self.list.into_inner().unwrap_or_else(PoisonError::into_inner);
         if issues.is_empty() {
             return Ok(());
         }
@@ -150,13 +155,18 @@ impl<'a> Fields<'a> {
 
     /// Whether every field so far was valid, for a rule that only then makes sense.
     pub fn is_valid(&self) -> bool {
-        self.sink.issues().list.borrow().is_empty()
+        self.sink.issues().list().is_empty()
     }
 
     /// Refuses every field that was not asked for. Call it after reading the fields.
     pub fn strict(&mut self) {
-        let unknown: Vec<&str> =
-            self.values.into_iter().flat_map(Map::keys).map(String::as_str).filter(|key| !self.known.contains(*key)).collect();
+        let unknown: Vec<&str> = self
+            .values
+            .into_iter()
+            .flat_map(Map::keys)
+            .map(String::as_str)
+            .filter(|key| !self.known.contains(*key))
+            .collect();
         if !unknown.is_empty() {
             let message = format!("Unrecognized key(s) in object: {}", quoted(&unknown, ", "));
             self.sink.issues().add(&self.path, message);
@@ -218,7 +228,12 @@ impl<'a> Slot<'a> {
     }
 
     /// For a value whose own reader reports what is wrong with it.
-    fn read_reporting<T>(self, expected: String, fallback: T, valid: impl FnOnce(&Self, &'a Value) -> Option<T>) -> Validated<'a, T> {
+    fn read_reporting<T>(
+        self,
+        expected: String,
+        fallback: T,
+        valid: impl FnOnce(&Self, &'a Value) -> Option<T>,
+    ) -> Validated<'a, T> {
         let state = match self.value {
             None => State::Missing,
             Some(Value::Null) => State::Null,
@@ -279,9 +294,11 @@ impl<'a> Slot<'a> {
     pub fn choice(self, options: &'static [&'static str]) -> Validated<'a, &'static str> {
         let expected = quoted(options, " | ");
         self.read_reporting(expected.clone(), options.first().copied().unwrap_or_default(), |slot, value| match value {
-            Value::String(text) => options.iter().find(|option| *option == text).copied().or_else(|| {
-                slot.refuse(format!("Invalid enum value. Expected {expected}, received '{text}'"))
-            }),
+            Value::String(text) => options
+                .iter()
+                .find(|option| *option == text)
+                .copied()
+                .or_else(|| slot.refuse(format!("Invalid enum value. Expected {expected}, received '{text}'"))),
             other => slot.refuse(type_message(&expected, Some(other))),
         })
     }
@@ -299,7 +316,12 @@ impl<'a> Slot<'a> {
     /// An object with its own fields.
     pub fn object<T>(self, mut read: impl FnMut(&mut Fields<'_>) -> T) -> Validated<'a, T> {
         let ignored = Issues::default();
-        let fallback = read(&mut Fields { values: None, path: String::new(), sink: Sink::Shared(&ignored), known: HashSet::new() });
+        let fallback = read(&mut Fields {
+            values: None,
+            path: String::new(),
+            sink: Sink::Shared(&ignored),
+            known: HashSet::new(),
+        });
         let (path, issues) = (self.path.clone(), self.issues);
         self.read("object".into(), fallback, |value| {
             let sink = issues.map_or_else(|| Sink::Own(Issues::default()), Sink::Shared);
@@ -472,7 +494,7 @@ impl<'a> Validated<'a, String> {
 
     /// A moment with its offset, such as `2026-01-01T00:00:00Z`.
     pub fn datetime(self) -> Validated<'a, Timestamp> {
-        self.try_map(Timestamp::default(), "Invalid datetime", |text| Timestamp::parse(&text))
+        self.try_map(Timestamp::EPOCH, "Invalid datetime", |text| Timestamp::parse(&text))
     }
 }
 

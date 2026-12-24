@@ -3,8 +3,9 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime, UtcOffset};
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
@@ -12,26 +13,28 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 ///
 /// It reads and writes `2026-01-01T00:00:00.000Z` everywhere: in JSON, in a SQLite
 /// text column and in a log line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Timestamp(DateTime<Utc>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Timestamp(OffsetDateTime);
 
 impl Timestamp {
+    pub const EPOCH: Self = Self(OffsetDateTime::UNIX_EPOCH);
+
     /// Reads any RFC 3339 text, with or without an offset other than `Z`.
     pub fn parse(text: &str) -> Option<Self> {
-        DateTime::parse_from_rfc3339(text).ok().map(|at| Self::from(at.with_timezone(&Utc)))
+        OffsetDateTime::parse(text, &Rfc3339).ok().map(Self::from)
     }
 
     /// A moment from milliseconds since the epoch, when the calendar reaches it.
     pub fn from_millis(millis: i64) -> Option<Self> {
-        DateTime::from_timestamp_millis(millis).map(Self)
+        OffsetDateTime::from_unix_timestamp_nanos(i128::from(millis) * 1_000_000).ok().map(Self)
     }
 
     pub fn millis(self) -> i64 {
-        self.0.timestamp_millis()
+        (self.0.unix_timestamp_nanos() / 1_000_000) as i64
     }
 
     pub fn plus_millis(self, millis: i64) -> Self {
-        Self(self.0 + TimeDelta::milliseconds(millis))
+        Self(self.0 + Duration::milliseconds(millis))
     }
 
     pub fn plus_seconds(self, seconds: i64) -> Self {
@@ -47,21 +50,25 @@ impl Timestamp {
         (self.millis() - earlier.millis()) as f64 / DAY_MS as f64
     }
 
-    pub fn utc(self) -> DateTime<Utc> {
+    pub fn utc(self) -> OffsetDateTime {
         self.0
     }
 }
 
-impl From<DateTime<Utc>> for Timestamp {
-    /// Drops anything below a millisecond.
-    fn from(at: DateTime<Utc>) -> Self {
-        Self::from_millis(at.timestamp_millis()).unwrap_or(Self(at))
+impl From<OffsetDateTime> for Timestamp {
+    /// Moves to UTC and drops anything below a millisecond.
+    fn from(at: OffsetDateTime) -> Self {
+        let at = at.to_offset(UtcOffset::UTC);
+        Self(at - Duration::nanoseconds(i64::from(at.nanosecond() % 1_000_000)))
     }
 }
 
 impl fmt::Display for Timestamp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.to_rfc3339_opts(SecondsFormat::Millis, true))
+        let at = self.0;
+        let (year, month, day) = (at.year(), u8::from(at.month()), at.day());
+        let (hour, minute, second, millis) = (at.hour(), at.minute(), at.second(), at.millisecond());
+        write!(f, "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
     }
 }
 
@@ -87,7 +94,7 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> Timestamp {
-        Utc::now().into()
+        OffsetDateTime::now_utc().into()
     }
 }
 

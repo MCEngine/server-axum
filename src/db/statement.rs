@@ -227,7 +227,10 @@ mod tests {
             assert_eq!(text(ignore(), provider), "insert into t (k) values (?) on conflict (k) do nothing");
         }
         for provider in [DatabaseProvider::Mysql, DatabaseProvider::Mariadb] {
-            assert_eq!(text(upsert(), provider), "insert into t (k, a) values (?, ?) on duplicate key update a = values(a)");
+            assert_eq!(
+                text(upsert(), provider),
+                "insert into t (k, a) values (?, ?) on duplicate key update a = values(a)"
+            );
             assert_eq!(text(ignore(), provider), "insert into t (k) values (?) on duplicate key update k = k");
         }
     }

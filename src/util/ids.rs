@@ -2,7 +2,8 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use chrono::Utc;
+
+use crate::util::clock::{Clock, SystemClock};
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ"; // Crockford base32
 const TIME_LENGTH: usize = 10;
@@ -15,7 +16,7 @@ const RANDOM_LENGTH: usize = 16;
 /// index appending, and it carries no sequence, so nobody can enumerate rows by
 /// counting.
 pub fn ulid() -> String {
-    ulid_at(u64::try_from(Utc::now().timestamp_millis()).unwrap_or(0))
+    ulid_at(u64::try_from(SystemClock.now().millis()).unwrap_or(0))
 }
 
 /// A ULID for a given moment. Only the low 48 bits of `millis` fit.

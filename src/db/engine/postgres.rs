@@ -2,7 +2,6 @@
 
 use std::str::FromStr;
 
-use chrono::{DateTime, Utc};
 use serde_json::Value as Json;
 use sqlx::encode::IsNull;
 use sqlx::error::BoxDynError;
@@ -12,6 +11,7 @@ use sqlx::postgres::{
 };
 use sqlx::query::Query;
 use sqlx::{Encode, Error, Row, Type, TypeInfo, ValueRef};
+use time::OffsetDateTime;
 
 use crate::config::Config;
 use crate::db::value::Value;
@@ -65,7 +65,7 @@ pub fn decode(row: &PgRow, index: usize, _column: &str) -> Result<Json, Error> {
         "INT8" => row.try_get::<i64, _>(index)?.into(),
         "FLOAT4" => js::json_number(row.try_get::<f32, _>(index)?.into()),
         "FLOAT8" => js::json_number(row.try_get(index)?),
-        "TIMESTAMPTZ" => Timestamp::from(row.try_get::<DateTime<Utc>, _>(index)?).to_string().into(),
+        "TIMESTAMPTZ" => Timestamp::from(row.try_get::<OffsetDateTime, _>(index)?).to_string().into(),
         // The binary form is a version byte and the text.
         "JSONB" => String::from_utf8_lossy(raw.as_bytes().map_err(Error::Decode)?.get(1..).unwrap_or_default()).into(),
         _ => row.try_get_unchecked::<String, _>(index)?.into(),

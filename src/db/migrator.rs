@@ -128,10 +128,9 @@ async fn lock(tx: &Tx) -> Result<(), Error> {
         DatabaseProvider::Postgresql => {
             tx.execute(sql("select pg_advisory_xact_lock(?)").bind(POSTGRES_LOCK)).await.map(drop)
         }
-        DatabaseProvider::Mysql | DatabaseProvider::Mariadb => tx
-            .execute(sql("select get_lock(?, ?)").bind(MYSQL_LOCK).bind(LOCK_TIMEOUT_SECONDS))
-            .await
-            .map(drop),
+        DatabaseProvider::Mysql | DatabaseProvider::Mariadb => {
+            tx.execute(sql("select get_lock(?, ?)").bind(MYSQL_LOCK).bind(LOCK_TIMEOUT_SECONDS)).await.map(drop)
+        }
     }
 }
 

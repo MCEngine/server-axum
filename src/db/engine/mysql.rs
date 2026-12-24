@@ -2,11 +2,11 @@
 
 use std::str::FromStr;
 
-use chrono::NaiveDateTime;
 use serde_json::Value as Json;
 use sqlx::mysql::{MySqlArguments, MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlRow};
 use sqlx::query::Query;
 use sqlx::{Error, MySql, Row, TypeInfo, ValueRef};
+use time::PrimitiveDateTime;
 
 use crate::config::Config;
 use crate::db::value::Value;
@@ -34,7 +34,10 @@ pub fn bind(query: Query<'_, MySql, MySqlArguments>, value: Value) -> Query<'_, 
         Value::Int(number) => query.bind(number),
         Value::Real(number) => query.bind(number),
         Value::Bool(flag) => query.bind(flag),
-        Value::Time(at) => query.bind(at.map(|at| at.utc().naive_utc())),
+        Value::Time(at) => query.bind(at.map(|at| {
+            let at = at.utc();
+            PrimitiveDateTime::new(at.date(), at.time())
+        })),
         Value::Json(json) => query.bind(json.map(|json| json.to_string())),
     }
 }
@@ -50,7 +53,7 @@ pub fn decode(row: &MySqlRow, index: usize, column: &str) -> Result<Json, Error>
         "FLOAT" => js::json_number(row.try_get_unchecked::<f32, _>(index)?.into()),
         "DOUBLE" => js::json_number(row.try_get_unchecked(index)?),
         "DATETIME" | "TIMESTAMP" => {
-            Timestamp::from(row.try_get_unchecked::<NaiveDateTime, _>(index)?.and_utc()).to_string().into()
+            Timestamp::from(row.try_get_unchecked::<PrimitiveDateTime, _>(index)?.assume_utc()).to_string().into()
         }
         _ if kind.contains("INT") => super::number_or_flag(column, row.try_get_unchecked(index)?),
         _ => row.try_get_unchecked::<String, _>(index)?.into(),
