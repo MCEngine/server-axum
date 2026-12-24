@@ -26,6 +26,10 @@ impl Scope {
     pub const ALL: [Self; 5] =
         [Self::ArtifactRead, Self::ArtifactWrite, Self::ProductWrite, Self::FleetRead, Self::FleetWrite];
 
+    /// The names, in the order validation messages list them.
+    pub const NAMES: &'static [&'static str] =
+        &["artifact:read", "artifact:write", "product:write", "fleet:read", "fleet:write"];
+
     pub fn name(self) -> &'static str {
         match self {
             Self::ArtifactRead => "artifact:read",

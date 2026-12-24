@@ -182,15 +182,18 @@ pub async fn list_sessions(db: &Db, account_id: &str) -> Result<Vec<SessionRecor
     db.fetch_all(query.bind(account_id)).await
 }
 
+/// Replaces the refresh token of an open session. Answers no row when another request
+/// used the token or ended the session first.
 pub async fn rotate_session(
     db: &Db,
     id: &str,
-    next_hash: &str,
+    (used_hash, next_hash): (&str, &str),
     at: Timestamp,
     expires_at: Timestamp,
-) -> Result<(), Error> {
-    let session = update("sessions", sql("id = ?").bind(id)).set("refresh_token_hash", next_hash);
-    db.execute(session.set("last_used_at", at).set("expires_at", expires_at)).await.map(drop)
+) -> Result<u64, Error> {
+    let open = sql("id = ? and refresh_token_hash = ? and revoked_at is null").bind(id).bind(used_hash);
+    let session = update("sessions", open).set("refresh_token_hash", next_hash);
+    db.execute(session.set("last_used_at", at).set("expires_at", expires_at)).await
 }
 
 pub async fn revoke_session(db: &Db, id: &str, at: Timestamp) -> Result<(), Error> {

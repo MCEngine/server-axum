@@ -1,13 +1,7 @@
 //! The record of what happened to accounts, products and servers.
 
+mod routes;
 mod service;
 
-use axum::Router;
-
-use crate::state::AppState;
-
-pub use service::{AuditEntry, AuditRow, AuditService, FleetAction, FleetEntry, FleetRow, SubjectType};
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
+pub use service::{AuditEntry, AuditRow, AuditService, FleetAction, FleetEntry, FleetRow, SubjectType, Trail};

@@ -78,6 +78,14 @@ pub struct FleetEntry<'a> {
     pub bytes_sent: Option<i64>,
 }
 
+/// Whose events are read.
+pub enum Trail<'a> {
+    /// What happened to an organization.
+    Org(&'a str),
+    /// What an account did, to anything.
+    Actor(&'a str),
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct AuditRow {
     pub id: String,
@@ -152,21 +160,16 @@ impl AuditService {
         }
     }
 
-    /// The newest events first, after `cursor`: of one subject, or of all of them.
-    pub async fn read(
-        &self,
-        subject: Option<(SubjectType, &str)>,
-        limit: i64,
-        cursor: Option<&str>,
-    ) -> Result<Vec<AuditRow>> {
+    /// The newest events of a trail first, after `cursor`.
+    pub async fn read(&self, trail: Trail<'_>, limit: i64, cursor: Option<&str>) -> Result<Vec<AuditRow>> {
         let columns =
             "id, actor_account_id, actor_token_id, subject_type, subject_id, action, metadata, ip, created_at";
-        let query = sql(format!("select {columns} from audit_events where 1 = 1"))
-            .push_some(" and subject_type = ?", subject.map(|(kind, _)| kind.name()))
-            .push_some(" and subject_id = ?", subject.map(|(_, id)| id))
-            .push_some(" and id < ?", cursor)
-            .push(" order by id desc limit ?")
-            .bind(limit);
+        let events = sql(format!("select {columns} from audit_events where "));
+        let query = match trail {
+            Trail::Org(id) => events.push("subject_type = 'org' and subject_id = ?").bind(id),
+            Trail::Actor(id) => events.push("actor_account_id = ?").bind(id),
+        };
+        let query = query.push_some(" and id < ?", cursor).push(" order by id desc limit ?").bind(limit);
         Ok(self.0.db.fetch_all(query).await?)
     }
 
