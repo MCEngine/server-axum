@@ -128,7 +128,8 @@ impl<'a> Fields<'a> {
         self.field(name).whole_number()
     }
 
-    /// The text that says which shape the rest has. A wrong one ends the validation.
+    /// The text that says which shape the rest has. A wrong one ends the validation, or in
+    /// an object inside a body that of this object.
     pub fn discriminator(&mut self, name: &str, options: &'static [&'static str]) -> Result<&'static str, Error> {
         if self.values.is_some() {
             let value = self.values.and_then(|values| values.get(name)).and_then(Value::as_str);
@@ -142,7 +143,11 @@ impl<'a> Fields<'a> {
         let sink = std::mem::replace(&mut self.sink, Sink::Own(Issues::default()));
         match sink {
             Sink::Own(issues) => issues.into_error()?,
-            shared @ Sink::Shared(_) => self.sink = shared,
+            shared @ Sink::Shared(_) => {
+                self.sink = shared;
+                // The one issue is said, and the fields of no shape are missing.
+                self.values = None;
+            }
         }
         Ok(options.first().copied().unwrap_or_default())
     }
@@ -676,5 +681,19 @@ mod tests {
             error.details.expect("details"),
             json!({ "issues": [{ "path": "action", "message": "Invalid discriminator value. Expected 'a' | 'b'" }] })
         );
+    }
+
+    #[test]
+    fn says_nothing_more_about_an_item_with_an_unknown_discriminator() {
+        let body = json!({ "list": [{ "action": "c", "x": 1 }, { "action": "b" }] });
+        let found = issues(Some(body), |fields| {
+            let item = |item: &mut Fields<'_>| {
+                item.discriminator("action", &["a", "b"]).expect("a shared answer");
+                item.text("name").required();
+                item.strict();
+            };
+            fields.field("list").list().each(|slot| slot.object(item).required()).required();
+        });
+        assert_eq!(found, ["list.0.action: Invalid discriminator value. Expected 'a' | 'b'", "list.1.name: Required"]);
     }
 }
