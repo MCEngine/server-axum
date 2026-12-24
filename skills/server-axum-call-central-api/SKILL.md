@@ -1,8 +1,8 @@
 ---
-name: server-expressjs-call-central-api
-description: Lets a plugin or client call the central plugin routes of server-expressjs with the master key or a signed request, and handle their errors. Use it when writing or debugging a central storage client for an MCEngine family plugin.
+name: server-axum-call-central-api
+description: Lets a plugin or client call the central plugin routes of server-axum with the master key or a signed request, and handle their errors. Use it when writing or debugging a central storage client for an MCEngine family plugin.
 metadata:
-  tags: agents/skill plugin/server-expressjs
+  tags: agents/skill plugin/server-axum
   updated: "2026-12-24"
 ---
 
@@ -41,15 +41,23 @@ central_server:
 | `/v1` | `identity` | MCIdentity and its add-ons | `GET /v1/professions` |
 | `/api/economy` | `economy` | MCEconomy, Market, SlayerRewards | `POST /api/economy` |
 | `/api/mcagents` | `mcagents` | MCAgents | `GET /api/mcagents/platforms` |
-| `/api/mcmembership` | `mcmembership` | MCMembership | `GET /api/mcmembership/memberships` |
-| `/api/mcagents-chat` | `mcagents-chat` | MCAgentsChat | `GET /api/mcagents-chat/sessions/:id` |
-| `/api/mcpackage` | `mcpackage` | MCPackage | `GET /api/mcpackage/servers/:serverId/packages` |
+| `/api/mcmembership` | `mcmembership` | MCMembership | `GET /api/mcmembership/memberships?account_type=player&account_uuid={uuid}` |
+| `/api/mcagents-chat` | `mcagents-chat` | MCAgentsChat | `GET /api/mcagents-chat/sessions/{uuid}` |
+| `/api/mcpackage` | `mcpackage` | MCPackage | `GET /api/mcpackage/servers/{uuid}/packages` |
 | `/api/mclog` | `mclog` | MCLog | `GET /api/mclog/logs` |
 | `/api/mcstory` | `mcstory` | MCStory | `GET /api/mcstory/stories` |
 | `/api/mcmultiverse` | `mcmultiverse` | MCMultiverse | `GET /api/mcmultiverse/worlds` |
 | `/api/mcrealm` | `mcrealm` | MCRealm | `GET /api/mcrealm/realms` |
+| `/api/mcpass` | `mcpass` | MCPass | `GET /api/mcpass/definitions` |
+| `/api/mcbackpack` | `mcbackpack` | MCBackpack | `GET /api/mcbackpack/backpacks/{uuid}` |
+| `/api/mcachievement` | `mcachievement` | MCAchievement | `GET /api/mcachievement/accounts/{type}/{uuid}/progress` |
 
-Bodies are JSON with `Content-Type: application/json`, at most 1 MB (8 MB for `mcmultiverse` and `mcrealm`).
+Bodies are JSON with `Content-Type: application/json`, at most 1 MB. The limit is 8 MB for `mcmultiverse`,
+`mcrealm`, `mcpass`, `mcbackpack` and `mcagents-chat`. Do not compress a body.
+
+In a path, `{type}` is the type of an account, such as `player`: a lower case letter, then up to 49 lower case
+letters, digits or underscores. `{uuid}` is a UUID with hyphens. The field names and answers of each route are in
+`wiki/information/central-api.md` of `https://github.com/MCEngine/server-axum`.
 
 ## Master Key
 
@@ -58,6 +66,14 @@ curl -H "Authorization: Bearer $MCCENTRAL_SERVER_API_KEY" https://api.example.co
 
 curl -H "Authorization: Bearer $MCCENTRAL_SERVER_API_KEY" -H "Content-Type: application/json" \
   -d '{"action":"get_currencies"}' https://api.example.com/api/economy
+```
+
+A write to one of the newer families, which answers 204 without a body:
+
+```bash
+curl -i -X PUT -H "Authorization: Bearer $MCCENTRAL_SERVER_API_KEY" -H "Content-Type: application/json" \
+  -d '{"progress":[{"achievementId":"first_blood","tier":1,"unlockedAt":1766566800000}]}' \
+  https://api.example.com/api/mcachievement/accounts/player/069a79f4-44e9-4726-a5be-fca90e38aaf5/progress
 ```
 
 An issued key is not a bearer token. It must sign.
@@ -77,7 +93,7 @@ MCC-MLDSA65-v1
 ```
 
 `id` is the part between `mcc_` and the dot. The key pair is derived from the 32 byte seed after the dot.
-Node 22, in a folder with `npm install @noble/post-quantum@0.7.1`, saved as `central.mjs`:
+Any language with ML-DSA-65 works. This example is for Node 22 or newer, in a folder with `npm install @noble/post-quantum@0.7.1`, saved as `central.mjs`:
 
 ```js
 import { createHash, randomBytes } from 'node:crypto';
@@ -125,11 +141,12 @@ The body is `{"error": {"code": "...", "message": "...", "details": {}}}`. Branc
 | `401 invalid_server_token` | Wrong or revoked key, clock more than 60 seconds off, reused nonce, or a proxy changed the path. |
 | `403 scope_denied` | The issued key lacks the family's scope. |
 | `429 rate_limited` | Wait the seconds in `Retry-After`. |
-| `400 validation_failed` | A field is wrong, missing, or unknown on `mcmultiverse` and `mcrealm`. |
+| `400 validation_failed` | A field is wrong or missing. `mcmultiverse` and `mcrealm` also refuse an unknown field. |
 | `400 unknown_action` | `/api/economy` routes; `details.known` lists the actions. |
+| `413 payload_too_large` | The body is over the limit in `details.limit`. |
 | `404` with another code | Nothing to read, such as `profession_not_worn`. |
 
 ## Verification
 
-`GET /v1/professions` (or your family's example) answers 200. A second send of the same signed header
-answers 401.
+`GET /v1/professions`, or a read of your family, answers 200. A second send of the same signed header answers
+401.
