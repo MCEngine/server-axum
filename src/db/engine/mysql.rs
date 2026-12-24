@@ -5,7 +5,7 @@ use std::str::FromStr;
 use serde_json::Value as Json;
 use sqlx::mysql::{MySqlArguments, MySqlConnectOptions, MySqlPool, MySqlPoolOptions, MySqlRow};
 use sqlx::query::Query;
-use sqlx::{Error, MySql, Row, TypeInfo, ValueRef};
+use sqlx::{Error, Executor, MySql, Row, TypeInfo, ValueRef};
 use time::PrimitiveDateTime;
 
 use crate::config::Config;
@@ -15,6 +15,10 @@ use crate::util::js;
 
 /// The session speaks UTC, so the time zone of the server never reaches a stored
 /// `datetime`, and keeps the SQL mode the server is configured with.
+///
+/// Its transactions read what is committed, as those of PostgreSQL do. The default of
+/// MySQL also locks the gap where a row is missing, so two requests that each add a row
+/// would end in a deadlock.
 pub fn connect(config: &Config) -> Result<MySqlPool, Error> {
     // The driver reads only this scheme, and both databases speak the same protocol.
     let url = match config.database_url.strip_prefix("mariadb://") {
@@ -25,7 +29,12 @@ pub fn connect(config: &Config) -> Result<MySqlPool, Error> {
         .timezone(Some("+00:00".to_owned()))
         .pipes_as_concat(false)
         .no_engine_substitution(false);
-    Ok(MySqlPoolOptions::new().max_connections(super::MAX_CONNECTIONS).connect_lazy_with(options))
+    let pool = MySqlPoolOptions::new().max_connections(super::MAX_CONNECTIONS).after_connect(|connection, _| {
+        Box::pin(
+            async move { connection.execute("set session transaction isolation level read committed").await.map(drop) },
+        )
+    });
+    Ok(pool.connect_lazy_with(options))
 }
 
 pub fn bind(query: Query<'_, MySql, MySqlArguments>, value: Value) -> Query<'_, MySql, MySqlArguments> {
