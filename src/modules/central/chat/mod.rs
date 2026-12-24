@@ -1,9 +1,8 @@
-//! MCAgentsChat: the routes under `/api/mcagents-chat`.
+//! The open sessions of MCAgentsChat, so a conversation follows a player from one game server
+//! to the next. The id of a session is the UUID of the player, or of the server for the
+//! console.
 
-use axum::Router;
+mod repository;
+mod routes;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
