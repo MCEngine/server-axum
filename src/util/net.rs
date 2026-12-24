@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
 use futures_util::{StreamExt, TryStreamExt};
+use reqwest::ClientBuilder;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::LOCATION;
 use reqwest::redirect::Policy;
@@ -94,6 +95,12 @@ impl Resolve for PublicDns {
     }
 }
 
+/// Lets a client connect to public addresses only, whatever a name answers by then.
+pub fn public_only(client: ClientBuilder) -> ClientBuilder {
+    // A proxy would look the name up itself.
+    client.dns_resolver(PublicDns).no_proxy()
+}
+
 /// The real network.
 pub struct SystemInternet(reqwest::Client);
 
@@ -103,11 +110,8 @@ impl SystemInternet {
             // GitHub refuses a request without one.
             .user_agent("server-axum")
             .timeout(FETCH_TIMEOUT)
-            .redirect(Policy::none())
-            .dns_resolver(PublicDns)
-            // A proxy would look the name up itself.
-            .no_proxy();
-        Ok(Self(client.build()?))
+            .redirect(Policy::none());
+        Ok(Self(public_only(client).build()?))
     }
 }
 
@@ -153,7 +157,7 @@ async fn follow(raw_url: &str, internet: &dyn Internet) -> Result<Fetched, Fetch
 /// Checks that a URL is safe for this server to fetch: HTTPS, no credentials, and a
 /// host whose every address is public, because which one a later connection picks is
 /// not something this check controls.
-async fn assert_fetchable(raw_url: &str, internet: &dyn Internet) -> Result<Url, UnsafeUrl> {
+pub async fn assert_fetchable(raw_url: &str, internet: &dyn Internet) -> Result<Url, UnsafeUrl> {
     let url = Url::parse(raw_url).map_err(|_| UnsafeUrl("That is not a valid URL."))?;
     if url.scheme() != "https" {
         return Err(UnsafeUrl("Only https URLs can be fetched."));

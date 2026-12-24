@@ -4,21 +4,30 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use reqwest::redirect::Policy;
+use reqwest::{Client, ClientBuilder};
 use serde_json::{Value, json};
 
 use crate::error::{Error, Result};
+use crate::util::net::public_only;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Refuses every redirect, so the key of the caller only goes to the host that was checked.
-static CLIENT: LazyLock<reqwest::Result<reqwest::Client>> = LazyLock::new(|| {
+fn builder() -> ClientBuilder {
     let refuse = Policy::custom(|attempt| attempt.error("a redirect was refused"));
-    reqwest::Client::builder().timeout(TIMEOUT).redirect(refuse).build()
-});
+    reqwest::Client::builder().timeout(TIMEOUT).redirect(refuse)
+}
+
+/// For the configured API, which may be a private host.
+static CONFIGURED: LazyLock<reqwest::Result<Client>> = LazyLock::new(|| builder().build());
+/// For an API a caller named.
+static NAMED: LazyLock<reqwest::Result<Client>> = LazyLock::new(|| public_only(builder()).build());
 
 /// Where to send a call, and who pays for it.
 pub struct Api {
     pub url: String,
+    /// Whether a caller named it, so it has to be on the public internet.
+    pub named: bool,
     pub token: String,
 }
 
@@ -98,7 +107,7 @@ fn citation(annotation: &Value) -> Option<Citation> {
 
 async fn post(api: &Api, path: &str, body: &Value) -> Result<Value> {
     let unreachable = |error: &reqwest::Error| failed(format!("The AI API could not be reached: {error}"));
-    let client = CLIENT.as_ref().map_err(unreachable)?;
+    let client = if api.named { &*NAMED } else { &*CONFIGURED }.as_ref().map_err(unreachable)?;
     let response = client
         .post(format!("{}{path}", api.url.trim_end_matches('/')))
         .bearer_auth(&api.token)

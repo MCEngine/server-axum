@@ -49,7 +49,7 @@ pub struct Answer {
 impl BrainService {
     pub async fn ask(&self, asked: Question) -> Result<Answer> {
         let config = &self.app.config;
-        let api = Api { url: self.api_url(asked.api_url).await?, token: asked.token };
+        let api = self.api(asked.api_url, asked.token).await?;
         let model = asked.model.unwrap_or_else(|| config.central_agent_model.clone());
         let mut messages = vec![
             json!({ "role": "system", "content": SYSTEM_PROMPT }),
@@ -80,7 +80,7 @@ impl BrainService {
     }
 
     pub async fn add_page(&self, new: NewPage, token: String, api_url: Option<String>) -> Result<Page> {
-        let api = Api { url: self.api_url(api_url).await?, token };
+        let api = self.api(api_url, token).await?;
         let model = &self.app.config.central_embedding_model;
         let vector = llm::embed(&api, model, &format!("{}\n\n{}", new.title, new.content)).await?;
         Ok(repository::add(&self.app.db, new, model, &vector, self.app.now()).await?)
@@ -89,14 +89,15 @@ impl BrainService {
     /// The API to call. A caller may name its own, since the key it sends belongs there,
     /// but this server does not fetch wherever it is told: any other than the configured
     /// one is checked first.
-    async fn api_url(&self, requested: Option<String>) -> Result<String> {
+    async fn api(&self, requested: Option<String>, token: String) -> Result<Api> {
         let configured = self.app.config.central_openrouter_url.trim_end_matches('/');
         match requested {
             Some(url) if url.trim_end_matches('/') != configured => {
                 let url = assert_fetchable(&url, &*self.app.internet).await;
-                url.map(Into::into).map_err(|UnsafeUrl(reason)| Error::bad_request("unsafe_api_url", reason))
+                let url = url.map_err(|UnsafeUrl(reason)| Error::bad_request("unsafe_api_url", reason))?;
+                Ok(Api { url: url.into(), named: true, token })
             }
-            _ => Ok(configured.to_owned()),
+            _ => Ok(Api { url: configured.to_owned(), named: false, token }),
         }
     }
 }
