@@ -7,7 +7,7 @@ use super::repository::{
     self, AccountKind, AccountRecord, EmailRecord, MemberRecord, MembershipTier, OrgSettingsRecord, ProfilePatch,
 };
 use super::validation::{COOLDOWN_DAYS, OrgRole, is_handle, is_reserved_handle};
-use crate::db::Db;
+use crate::db::{self, Db};
 use crate::error::{Error, Result};
 use crate::state::AppState;
 use crate::util::clock::Timestamp;
@@ -57,6 +57,20 @@ fn member_found(rows: u64) -> Result<()> {
     Err(Error::conflict("membership_changed", "This membership was changed by somebody else. Try again."))
 }
 
+fn handle_taken(handle: &str) -> Error {
+    Error::conflict("handle_taken", format!("The handle \"{handle}\" is already in use."))
+}
+
+/// Another request took the handle after it was checked.
+fn lost_handle(error: db::Error, handle: &str) -> Error {
+    if db::is_unique_violation(&error) { handle_taken(handle) } else { error.into() }
+}
+
+/// Another request took the address after it was checked.
+fn lost_email(error: db::Error) -> Error {
+    if db::is_unique_violation(&error) { email_taken() } else { error.into() }
+}
+
 impl IdentityService {
     /// Refuses a registration whose handle or address somebody has.
     pub async fn assert_user_available(&self, new: &NewAccount) -> Result<()> {
@@ -71,8 +85,10 @@ impl IdentityService {
     /// that also gives the user a way to sign in.
     pub async fn create_user(tx: &Db, new: &NewAccount, at: Timestamp) -> Result<String> {
         let id = ulid();
-        repository::insert_account(tx, &id, AccountKind::User, &new.handle, &new.display_name, at).await?;
-        repository::insert_email(tx, &ulid(), &id, &new.email, true, at).await?;
+        repository::insert_account(tx, &id, AccountKind::User, &new.handle, &new.display_name, at)
+            .await
+            .map_err(|error| lost_handle(error, &new.handle))?;
+        repository::insert_email(tx, &ulid(), &id, &new.email, true, at).await.map_err(lost_email)?;
         Ok(id)
     }
 
@@ -83,7 +99,9 @@ impl IdentityService {
         self.assert_handle_available(handle).await?;
         let (id, at) = (ulid(), self.0.now());
         let tx = self.0.db.begin().await?;
-        repository::insert_account(&tx, &id, AccountKind::Org, handle, display_name, at).await?;
+        repository::insert_account(&tx, &id, AccountKind::Org, handle, display_name, at)
+            .await
+            .map_err(|error| lost_handle(error, handle))?;
         repository::insert_member(&tx, &id, owner_id, OrgRole::Owner, None, at).await?;
         repository::insert_org_settings(&tx, &id, MembershipTier::Free, at).await?;
         tx.commit().await?;
@@ -128,7 +146,9 @@ impl IdentityService {
         }
         self.assert_handle_available(next).await?;
         let tx = self.0.db.begin().await?;
-        repository::replace_handle(&tx, &ulid(), account_id, &account.handle, next, now).await?;
+        repository::replace_handle(&tx, &ulid(), account_id, &account.handle, next, now)
+            .await
+            .map_err(|error| lost_handle(error, next))?;
         tx.commit().await?;
         self.require_account(account_id).await
     }
@@ -146,7 +166,7 @@ impl IdentityService {
         }
         let id = ulid();
         let is_first = repository::list_emails(db, account_id).await?.is_empty();
-        repository::insert_email(db, &id, account_id, email, is_first, self.0.now()).await?;
+        repository::insert_email(db, &id, account_id, email, is_first, self.0.now()).await.map_err(lost_email)?;
         repository::find_email(db, &id).await?.ok_or_else(no_such_email)
     }
 
@@ -291,7 +311,7 @@ impl IdentityService {
             return Err(Error::conflict("handle_reserved", format!("The handle \"{handle}\" is reserved.")));
         }
         if repository::find_account_by_handle(&self.0.db, handle).await?.is_some() {
-            return Err(Error::conflict("handle_taken", format!("The handle \"{handle}\" is already in use.")));
+            return Err(handle_taken(handle));
         }
         Ok(())
     }

@@ -1,5 +1,6 @@
 //! Tests of `identity`.
 
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 use server_axum::db::{sql, update};
 use server_axum::modules::identity::{IdentityService, OrgRole};
@@ -42,6 +43,14 @@ async fn sign_up(server: &TestServer, handle: &str, email: &str) -> Value {
 }
 
 every_database! {
+    async fn a_handle_goes_to_one_of_many_requests(server: TestServer) {
+        let owner = server.register("owner").await;
+        let create = |_| server.post("/api/v1/orgs").by(&owner).json(json!({ "handle": "acme", "displayName": "A" })).send();
+        let mut answers: Vec<_> = join_all((0..6).map(create)).await.iter().map(|answer| answer.status).collect();
+        answers.sort();
+        assert_eq!(answers, [201, 409, 409, 409, 409, 409]);
+    }
+
     async fn a_new_user_has_a_profile_and_one_unverified_primary_address(server: TestServer) {
         let alice = server.register("alice").await;
         let account = json!({
