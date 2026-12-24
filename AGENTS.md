@@ -11,7 +11,7 @@ updated: 2026-12-24
 > [!info] Audience
 > This file and everything under `.agents/` are written for AI agents working in this repository. Human-facing documentation lives in `README.md` and `wiki/`.
 
-`MCEngine/server-axum` (until the rename: `MCEngine/server-expressjs`) is the central axum server behind MCPluginManager. It holds accounts and organizations, the artifact catalogue that organizations publish plugin and mod jars to, the scoped tokens a Minecraft server downloads with, and the fleet control plane. It also serves central storage for the MCEngine-family Minecraft plugins.
+`MCEngine/server-axum` is the central axum server behind MCPluginManager. It holds accounts and organizations, the artifact catalogue that organizations publish plugin and mod jars to, the scoped tokens a Minecraft server downloads with, and the fleet control plane. It also serves central storage for the MCEngine-family Minecraft plugins.
 
 ## Tech Stack
 
@@ -72,11 +72,11 @@ For changing this repository:
 
 For using the server (published, public contract only):
 
-- [server-expressjs-run-server](skills/server-expressjs-run-server/SKILL.md): start and configure it
-- [server-expressjs-call-central-api](skills/server-expressjs-call-central-api/SKILL.md): call the central plugin routes
-- [server-expressjs-manage-central-keys](skills/server-expressjs-manage-central-keys/SKILL.md): issue and revoke central keys
-- [server-expressjs-publish-artifact](skills/server-expressjs-publish-artifact/SKILL.md): upload a jar
-- [server-expressjs-download-artifact](skills/server-expressjs-download-artifact/SKILL.md): download and verify a jar
+- [server-axum-run-server](skills/server-axum-run-server/SKILL.md): start and configure it
+- [server-axum-call-central-api](skills/server-axum-call-central-api/SKILL.md): call the central plugin routes
+- [server-axum-manage-central-keys](skills/server-axum-manage-central-keys/SKILL.md): issue and revoke central keys
+- [server-axum-publish-artifact](skills/server-axum-publish-artifact/SKILL.md): upload a jar
+- [server-axum-download-artifact](skills/server-axum-download-artifact/SKILL.md): download and verify a jar
 
 ## State and History
 
