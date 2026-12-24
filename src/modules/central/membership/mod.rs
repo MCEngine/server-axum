@@ -1,9 +1,6 @@
-//! MCMembership: the routes under `/api/mcmembership`.
+//! What MCMembership stores: the memberships of each account, and an archive of ended ones.
 
-use axum::Router;
+mod repository;
+mod routes;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
