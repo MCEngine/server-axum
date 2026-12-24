@@ -18,10 +18,26 @@ which version of which plugin it should be running.
 
 ## Quick start
 
-Nothing to run yet. This repository currently carries its agent instruction system and its
-documentation; the runtime is being added task by task, and
-[`.agents/architecture/repository-map.md`](.agents/architecture/repository-map.md) says
-exactly what exists right now.
+[Run the server](skills/server-expressjs-run-server/SKILL.md) with Docker or Node 22.
+
+## Skills
+
+For using the server (each file is complete on its own):
+
+- [Run the server](skills/server-expressjs-run-server/SKILL.md)
+- [Call the central API](skills/server-expressjs-call-central-api/SKILL.md)
+- [Manage central keys](skills/server-expressjs-manage-central-keys/SKILL.md)
+- [Publish an artifact](skills/server-expressjs-publish-artifact/SKILL.md)
+- [Download an artifact](skills/server-expressjs-download-artifact/SKILL.md)
+
+For changing this repository:
+
+- [Run the checks](.agents/skills/run-the-checks/SKILL.md)
+- [Add an API module](.agents/skills/add-api-module/SKILL.md)
+- [Add a central plugin family](.agents/skills/add-central-plugin-family/SKILL.md)
+- [Add a database migration](.agents/skills/add-migration/SKILL.md)
+- [Add an environment variable](.agents/skills/add-environment-variable/SKILL.md)
+- [Maintain agent docs](.agents/skills/maintain-agent-docs/SKILL.md)
 
 ## Documentation
 

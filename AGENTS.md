@@ -29,6 +29,7 @@ updated: 2026-12-05
 | `src/db/` | Kysely schema, dialects, migrations |
 | `src/storage/` | Artifact storage drivers |
 | `test/` | Vitest suites and helpers |
+| `skills/` | Published skills for users of the server, one job per file |
 | `wiki/` | Human docs and changelogs (`wiki/logs/`) |
 
 ## Key Boundaries
@@ -56,12 +57,22 @@ updated: 2026-12-05
 
 ## Skills
 
+For changing this repository:
+
 - [Run the Checks](.agents/skills/run-the-checks/SKILL.md): typecheck and test
 - [Add an API Module](.agents/skills/add-api-module/SKILL.md): new `/api/v1` module
 - [Add a Central Plugin Family](.agents/skills/add-central-plugin-family/SKILL.md): central routes for a plugin
 - [Add a Database Migration](.agents/skills/add-migration/SKILL.md): schema change
 - [Add an Environment Variable](.agents/skills/add-environment-variable/SKILL.md): new config key
 - [Maintain Agent Docs](.agents/skills/maintain-agent-docs/SKILL.md): keep these docs current
+
+For using the server (published, public contract only):
+
+- [server-expressjs-run-server](skills/server-expressjs-run-server/SKILL.md): start and configure it
+- [server-expressjs-call-central-api](skills/server-expressjs-call-central-api/SKILL.md): call the central plugin routes
+- [server-expressjs-manage-central-keys](skills/server-expressjs-manage-central-keys/SKILL.md): issue and revoke central keys
+- [server-expressjs-publish-artifact](skills/server-expressjs-publish-artifact/SKILL.md): upload a jar
+- [server-expressjs-download-artifact](skills/server-expressjs-download-artifact/SKILL.md): download and verify a jar
 
 ## State and History
 

@@ -4,7 +4,7 @@ description: Typechecks and tests server-expressjs with the package scripts. Use
 metadata:
   tags: agents/skill area/testing
   related: "testing-rules repository-map"
-  updated: "2026-12-14"
+  updated: "2026-12-24"
 ---
 
 # Run the Checks
@@ -39,8 +39,4 @@ Outcome: `tsc --noEmit` and the full Vitest suite pass.
 
 ## Verification
 
-- `npm run check` exits with code 0. A task is verified only when both halves pass: [[testing-rules]].
-
-## Related
-
-- [[testing-rules|Testing Rules]]
+- `npm run check` exits with code 0. A task is verified only when both halves pass.
