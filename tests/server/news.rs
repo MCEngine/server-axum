@@ -141,3 +141,16 @@ async fn refuses_another_author() {
     server.patch(&path).by(&second).json(json!({ "title": "x" })).expect_error(403, "not_the_author").await;
     server.delete(&path).by(&second).expect_error(403, "not_the_author").await;
 }
+
+every_database! {
+    // A `text` column of MySQL holds 65,535 bytes, which is less than a body may be.
+    async fn stores_the_longest_body(server: TestServer) {
+        let server = server.restarted(AUTHORS);
+        let editor = server.register("editor").await;
+        let long = "é".repeat(100_000);
+        let mut item = article(1);
+        item["body"] = json!(long);
+        let created = server.post("/api/v1/news").by(&editor).json(item).expect(201).await;
+        assert_eq!(created["body"], long);
+    }
+}

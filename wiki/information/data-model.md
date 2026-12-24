@@ -379,7 +379,7 @@ on all four.
 | `019` | MCBackpack |
 | `020` | MCAchievement |
 | `021` | 50 characters for `account_type` of MCEconomy and MCAgents |
-| `022` | Long text on MySQL and MariaDB for market items, conversations, chat sessions, the log, the knowledge pages and their vectors |
+| `022` | Long text on MySQL and MariaDB for news, product descriptions, changelogs, stories, market items, conversations, chat sessions, the log, the knowledge pages and their vectors |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.
