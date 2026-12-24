@@ -23,8 +23,18 @@ const MAX_REDIRECTS: usize = 20;
 pub fn is_private_address(address: IpAddr) -> bool {
     match address {
         IpAddr::V4(v4) => is_private_v4(v4),
-        // An IPv4-mapped address reaches the IPv4 host.
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or_else(|| is_private_v6(v6), is_private_v4),
+        IpAddr::V6(v6) => embedded_v4(v6).map_or_else(|| is_private_v6(v6), is_private_v4),
+    }
+}
+
+/// The IPv4 host an IPv6 address reaches: mapped, through NAT64 or through 6to4.
+fn embedded_v4(address: Ipv6Addr) -> Option<Ipv4Addr> {
+    let v4 = |high: u16, low: u16| Some(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)));
+    match address.segments() {
+        [0, 0, 0, 0, 0, 0xffff, high, low] | [0x64, 0xff9b, 0, 0, 0, 0, high, low] | [0x2002, high, low, ..] => {
+            v4(high, low)
+        }
+        _ => None,
     }
 }
 
@@ -233,10 +243,12 @@ mod tests {
             "fd00::1",
             "::ffff:127.0.0.1",
             "::ffff:7f00:1",
+            "64:ff9b::a9fe:a9fe",
+            "2002:a00:1::1",
         ] {
             assert!(is_private_address(address.parse().unwrap()), "{address}");
         }
-        for address in ["93.184.216.34", "8.8.8.8", "172.32.0.1", "2606:2800:220:1:248:1893:25c8:1946"] {
+        for address in ["93.184.216.34", "8.8.8.8", "172.32.0.1", "64:ff9b::808:808", "2606:2800:220:1:248:1893:25c8:1946"] {
             assert!(!is_private_address(address.parse().unwrap()), "{address}");
         }
     }
