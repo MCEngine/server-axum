@@ -6,9 +6,11 @@ use serde_json::json;
 use super::repository::{
     self, AccountKind, AccountRecord, EmailRecord, MemberRecord, MembershipTier, OrgSettingsRecord, ProfilePatch,
 };
-use super::validation::{COOLDOWN_DAYS, OrgRole, is_reserved_handle};
+use super::validation::{COOLDOWN_DAYS, OrgRole, is_handle, is_reserved_handle};
+use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::state::AppState;
+use crate::util::clock::Timestamp;
 use crate::util::ids::ulid;
 
 #[derive(Clone)]
@@ -38,18 +40,40 @@ fn email_taken() -> Error {
     Error::conflict("email_taken", "That email address is already in use.")
 }
 
+fn email_is_primary() -> Error {
+    Error::bad_request("email_is_primary", "Make another address primary before removing this one.")
+}
+
+fn not_the_owner() -> Error {
+    Error::forbidden("not_the_owner", "Only the owner can transfer ownership.")
+}
+
+/// Fails when a change of a member found nobody, because the member left or became the
+/// owner since it was looked at.
+fn member_found(rows: u64) -> Result<()> {
+    if rows > 0 {
+        return Ok(());
+    }
+    Err(Error::conflict("membership_changed", "This membership was changed by somebody else. Try again."))
+}
+
 impl IdentityService {
-    pub async fn create_user(&self, new: NewAccount) -> Result<AccountRecord> {
+    /// Refuses a registration whose handle or address somebody has.
+    pub async fn assert_user_available(&self, new: &NewAccount) -> Result<()> {
         self.assert_handle_available(&new.handle).await?;
         if repository::email_exists(&self.0.db, &new.email).await? {
             return Err(email_taken());
         }
-        let (id, at) = (ulid(), self.0.now());
-        let tx = self.0.db.begin().await?;
-        repository::insert_account(&tx, &id, AccountKind::User, &new.handle, &new.display_name, at).await?;
-        repository::insert_email(&tx, &ulid(), &id, &new.email, true, at).await?;
-        tx.commit().await?;
-        self.require_account(&id).await
+        Ok(())
+    }
+
+    /// Creates a user with a primary address and answers its id. Run it in the transaction
+    /// that also gives the user a way to sign in.
+    pub async fn create_user(tx: &Db, new: &NewAccount, at: Timestamp) -> Result<String> {
+        let id = ulid();
+        repository::insert_account(tx, &id, AccountKind::User, &new.handle, &new.display_name, at).await?;
+        repository::insert_email(tx, &ulid(), &id, &new.email, true, at).await?;
+        Ok(id)
     }
 
     pub async fn create_org(&self, handle: &str, display_name: &str, owner_id: &str) -> Result<AccountRecord> {
@@ -66,7 +90,11 @@ impl IdentityService {
         self.require_account(&id).await
     }
 
+    /// An account by the handle in a path. A text that is no handle names nobody.
     pub async fn by_handle(&self, handle: &str) -> Result<AccountRecord> {
+        if !is_handle(handle) {
+            return Err(no_such_account());
+        }
         repository::find_account_by_handle(&self.0.db, handle).await?.ok_or_else(no_such_account)
     }
 
@@ -138,12 +166,11 @@ impl IdentityService {
 
     pub async fn remove_email(&self, account_id: &str, email_id: &str) -> Result<()> {
         if self.email_of(account_id, email_id).await?.is_primary {
-            return Err(Error::bad_request(
-                "email_is_primary",
-                "Make another address primary before removing this one.",
-            ));
+            return Err(email_is_primary());
         }
-        Ok(repository::delete_email(&self.0.db, email_id).await?)
+        // None are deleted when it became the primary one in the meantime.
+        let deleted = repository::delete_email(&self.0.db, email_id).await?;
+        if deleted > 0 { Ok(()) } else { Err(email_is_primary()) }
     }
 
     pub async fn list_members(&self, org_id: &str) -> Result<Vec<MemberRecord>> {
@@ -187,7 +214,7 @@ impl IdentityService {
                 "An organization has exactly one owner. Use ownership transfer instead.",
             ));
         }
-        Ok(repository::set_role(&self.0.db, org_id, user_id, role, self.0.now()).await?)
+        member_found(repository::set_role(&self.0.db, org_id, user_id, role, self.0.now()).await?)
     }
 
     pub async fn remove_member(&self, org_id: &str, user_id: &str) -> Result<()> {
@@ -195,14 +222,14 @@ impl IdentityService {
             // Without an owner nobody could delete or transfer the organization.
             return Err(Error::bad_request("cannot_remove_owner", "Transfer ownership before removing the owner."));
         }
-        Ok(repository::delete_member(&self.0.db, org_id, user_id).await?)
+        member_found(repository::delete_member(&self.0.db, org_id, user_id).await?)
     }
 
     pub async fn transfer_ownership(&self, org_id: &str, from_user_id: &str, to_user_id: &str) -> Result<()> {
         let db = &self.0.db;
         let from = repository::find_membership(db, org_id, from_user_id).await?;
         if from.is_none_or(|member| member.role != OrgRole::Owner) {
-            return Err(Error::forbidden("not_the_owner", "Only the owner can transfer ownership."));
+            return Err(not_the_owner());
         }
         if repository::find_membership(db, org_id, to_user_id).await?.is_none() {
             return Err(Error::bad_request("not_a_member", "Ownership can only be transferred to an existing member."));
@@ -212,8 +239,10 @@ impl IdentityService {
         }
         // Demotes first: a unique index allows one owner.
         let (tx, at) = (db.begin().await?, self.0.now());
-        repository::set_role(&tx, org_id, from_user_id, OrgRole::Admin, at).await?;
-        repository::set_role(&tx, org_id, to_user_id, OrgRole::Owner, at).await?;
+        if repository::demote_owner(&tx, org_id, from_user_id, at).await? == 0 {
+            return Err(not_the_owner());
+        }
+        member_found(repository::set_role(&tx, org_id, to_user_id, OrgRole::Owner, at).await?)?;
         Ok(tx.commit().await?)
     }
 

@@ -7,6 +7,7 @@ use super::actor::{Actor, Credential};
 use super::password::{DECOY_HASH, hash_password, needs_rehash, verify_password};
 use super::repository::{self, ApiTokenRecord, IdentityProvider, NewSession, NewTokenRow, SessionRecord};
 use super::tokens::{Scope, mint_api_token, parse_api_token, sign_access_token, verify_access_token};
+use crate::db::Db;
 use crate::error::{Error, Result};
 use crate::modules::identity::{IdentityService, NewAccount};
 use crate::state::AppState;
@@ -56,10 +57,14 @@ pub struct NewApiToken<'a> {
 
 impl AuthService {
     pub async fn register(&self, registration: Registration, device: Device) -> Result<IssuedSession> {
-        let account = self.identity.create_user(registration.account).await?;
+        self.identity.assert_user_available(&registration.account).await?;
         let hash = hash_password(&registration.password).await?;
-        repository::set_password(&self.app.db, &account.id, &hash, self.app.now()).await?;
-        self.issue(&account.id, device).await
+        let (tx, at) = (self.app.db.begin().await?, self.app.now());
+        let account_id = IdentityService::create_user(&tx, &registration.account, at).await?;
+        repository::set_password(&tx, &account_id, &hash, at).await?;
+        let session = self.issue(&tx, &account_id, device).await?;
+        tx.commit().await?;
+        Ok(session)
     }
 
     pub async fn login(&self, email: &str, password: &str, device: Device) -> Result<IssuedSession> {
@@ -76,15 +81,15 @@ impl AuthService {
         if needs_rehash(&stored) {
             repository::set_password(db, &account_id, &hash_password(password).await?, self.app.now()).await?;
         }
-        self.issue(&account_id, device).await
+        self.issue(db, &account_id, device).await
     }
 
     /// Exchanges a refresh token for the next one.
     pub async fn refresh(&self, refresh_token: &str) -> Result<IssuedSession> {
         let (db, now) = (&self.app.db, self.app.now());
-        let session = repository::find_session_by_refresh_hash(db, &sha256_hex(refresh_token))
-            .await?
-            .ok_or_else(|| Error::unauthorized_because("invalid_refresh_token", "That refresh token is not valid."))?;
+        let not_valid = || Error::unauthorized_because("invalid_refresh_token", "That refresh token is not valid.");
+        let used_hash = sha256_hex(refresh_token);
+        let session = repository::find_session_by_refresh_hash(db, &used_hash).await?.ok_or_else(not_valid)?;
         if session.revoked_at.is_some() {
             // The token of a revoked session was captured, so nothing of this account is
             // trusted any more.
@@ -100,7 +105,10 @@ impl AuthService {
         }
         let next = secret_token();
         let expires_at = now.plus_seconds(self.app.config.refresh_token_ttl_seconds);
-        repository::rotate_session(db, &session.id, &sha256_hex(&next), now, expires_at).await?;
+        let next_hash = sha256_hex(&next);
+        if repository::rotate_session(db, &session.id, (&used_hash, &next_hash), now, expires_at).await? == 0 {
+            return Err(not_valid());
+        }
         self.issued(&session.account_id, session.id, next)
     }
 
@@ -148,7 +156,7 @@ impl AuthService {
         let linked = repository::find_identity(&self.app.db, provider, provider_user_id)
             .await?
             .ok_or_else(|| Error::not_found("identity_not_linked", "That identity is not linked to any account."))?;
-        self.issue(&linked.account_id, device).await
+        self.issue(&self.app.db, &linked.account_id, device).await
     }
 
     /// Unlinks an identity, unless it is the only way into the account.
@@ -247,7 +255,7 @@ impl AuthService {
         repository::find_api_token(&self.app.db, id).await?.ok_or_else(no_such_token)
     }
 
-    async fn issue(&self, account_id: &str, device: Device) -> Result<IssuedSession> {
+    async fn issue(&self, db: &Db, account_id: &str, device: Device) -> Result<IssuedSession> {
         let (id, refresh_token, now) = (ulid(), secret_token(), self.app.now());
         let session = NewSession {
             id: &id,
@@ -259,7 +267,7 @@ impl AuthService {
             at: now,
             expires_at: now.plus_seconds(self.app.config.refresh_token_ttl_seconds),
         };
-        repository::insert_session(&self.app.db, session).await?;
+        repository::insert_session(db, session).await?;
         self.issued(account_id, id, refresh_token)
     }
 

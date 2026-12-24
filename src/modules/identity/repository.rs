@@ -199,8 +199,9 @@ pub async fn set_primary_email(db: &Db, account_id: &str, email_id: &str, at: Ti
     Ok(())
 }
 
-pub async fn delete_email(db: &Db, id: &str) -> Result<(), Error> {
-    db.execute(sql("delete from account_emails where id = ?").bind(id)).await.map(drop)
+/// Deletes an address unless it is the primary one, and answers how many it deleted.
+pub async fn delete_email(db: &Db, id: &str) -> Result<u64, Error> {
+    db.execute(sql("delete from account_emails where id = ? and is_primary = ?").bind(id).bind(false)).await
 }
 
 pub async fn insert_org_settings(db: &Db, org_id: &str, tier: MembershipTier, at: Timestamp) -> Result<(), Error> {
@@ -244,13 +245,21 @@ pub async fn insert_member(
     db.execute(row.set("invited_by", invited_by).set("created_at", at).set("updated_at", at)).await.map(drop)
 }
 
-pub async fn set_role(db: &Db, org_id: &str, user_id: &str, role: OrgRole, at: Timestamp) -> Result<(), Error> {
-    let member = sql("org_id = ? and user_id = ?").bind(org_id).bind(user_id);
-    db.execute(update("org_members", member).set("role", role.name()).set("updated_at", at)).await.map(drop)
+/// Gives a role to a member who is not the owner. This and the two below answer how many
+/// members they found, so that a transfer in the meantime never leaves an organization
+/// without its one owner.
+pub async fn set_role(db: &Db, org_id: &str, user_id: &str, role: OrgRole, at: Timestamp) -> Result<u64, Error> {
+    let member = sql("org_id = ? and user_id = ? and role <> 'owner'").bind(org_id).bind(user_id);
+    db.execute(update("org_members", member).set("role", role.name()).set("updated_at", at)).await
 }
 
-pub async fn delete_member(db: &Db, org_id: &str, user_id: &str) -> Result<(), Error> {
-    db.execute(sql("delete from org_members where org_id = ? and user_id = ?").bind(org_id).bind(user_id))
-        .await
-        .map(drop)
+/// Makes the owner an admin. Run it in a transaction that names the next owner.
+pub async fn demote_owner(db: &Db, org_id: &str, user_id: &str, at: Timestamp) -> Result<u64, Error> {
+    let owner = sql("org_id = ? and user_id = ? and role = 'owner'").bind(org_id).bind(user_id);
+    db.execute(update("org_members", owner).set("role", OrgRole::Admin.name()).set("updated_at", at)).await
+}
+
+pub async fn delete_member(db: &Db, org_id: &str, user_id: &str) -> Result<u64, Error> {
+    let member = "delete from org_members where org_id = ? and user_id = ? and role <> 'owner'";
+    db.execute(sql(member).bind(org_id).bind(user_id)).await
 }
