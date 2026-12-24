@@ -1,85 +1,64 @@
 # Fetching External Sources
 
-[← Back to README](../../README.md)
+[Back to README](../../README.md)
 
-`POST /api/v1/sources/resolve` makes this service fetch a URL a caller chose. That is a
-server-side request forgery primitive unless the destination is constrained, because this
-service can reach things the caller cannot — the cloud metadata endpoint, an internal
-database, anything on the deployment's private network.
+A few routes make the server call an address that a caller chose. The server can reach what the caller cannot: a
+database in its private network, or the metadata service of the cloud. So **it connects to public addresses only.**
 
-If one line is worth keeping: **the plugin never fetches from a third party, and this service
-never fetches from a private address.**
+| Route | What it calls |
+|---|---|
+| `POST /api/v1/sources/resolve` | The site of a source, or the address of a `direct_url` |
+| `POST /api/mcagents/ask_global` and `POST /api/mcagents/knowledge` | The AI API in `api_url` |
 
-## In this project
+## What an Address Goes Through
 
-The path is `POST /api/v1/sources/resolve` in
-[`src/modules/source/routes.ts`](../../src/modules/source/routes.ts), reaching
-[`service.ts`](../../src/modules/source/service.ts) →
-[`resolvers.ts`](../../src/modules/source/resolvers.ts) →
-[`src/lib/net.ts`](../../src/lib/net.ts).
+The code is `src/util/net.rs`.
 
-**Why the service fetches rather than redirecting.** Handing the plugin a third-party URL
-would break the one rule the plugin relies on: it downloads only from a server it is
-configured to trust, and only against a checksum that server declared. So this service
-fetches, validates, stores, and serves the result with the same headers a catalogue download
-has — and a mirrored jar goes through `inspectJar` exactly as an upload does, because a jar
-is not more trustworthy for having come from a well-known host.
+| Rule | Answer when it fails |
+|---|---|
+| It is `https`, without a user or password in it | `400 unsafe_source_url`, or `400 unsafe_api_url` for an AI API |
+| It is no private, local, reserved or multicast address, IPv4 or IPv6, also when IPv4 is written as IPv6 | the same |
+| It is not `localhost` or a name under `.localhost` or `.internal` | the same |
+| **Every** address its name resolves to is public | the same |
+| The addresses are checked again when the server connects, so a name cannot change its answer in between | `400 source_unreachable`, or `502 ai_api_failed` |
 
-**Why each source type validates its reference.** A resolver builds a URL by interpolation.
-Without a shape check, `spigotmc` with a ref of `../../admin` escapes the API path the
-resolver was building. Each type therefore validates before it interpolates.
+The server uses no proxy for these requests, because a proxy would look the name up itself.
 
-## Surfaces
+**Redirects.** A source may redirect up to 20 times, and each address on the way passes all the rules. An AI API may not
+redirect at all, because the request carries the key of the caller. The address in `CENTRAL_OPENROUTER_URL` is chosen by
+the operator and may be private.
 
-| File | Exposure | Guard |
-|---|---|---|
-| `src/lib/net.ts` `assertFetchable` | Any caller with `artifact:read` | HTTPS only; no credentials in the URL; IP literals checked against the private ranges; `localhost`/`.internal` refused by name; the hostname resolved and **every** answer required to be public. |
-| `src/lib/net.ts` `isPrivateAddress` | The resolved addresses | Loopback, RFC 1918, link-local (including `169.254.169.254`), CGNAT, benchmarking, multicast, IPv6 unique-local and link-local, and IPv4-mapped IPv6. Anything that is not an address at all is refused. |
-| `src/modules/source/resolvers.ts` | `source_ref` | A per-type shape check before any interpolation. |
-| `src/modules/source/service.ts` | The response body | `content-length` checked before reading, actual length after, `inspectJar` on the bytes, and a 30-second abort. |
-| `src/modules/source/routes.ts` | The route | `artifact:read`, and a hard 128 MiB ceiling independent of any org quota. |
+## What a Source Goes Through
+
+- A reference that is not an address has a shape that is checked before it goes into one, so `../` in it leads nowhere:
+  `400 invalid_source_ref` (`src/modules/source/references.rs`).
+- The answer has at most 128 MiB, counted while it arrives, whatever the source declares: `413 source_too_large`.
+- The source has 30 seconds. A failure is `400 source_unreachable` with the reason and is not repeated.
+- The file passes the same checks as an [upload](artifact-upload.md#what-an-upload-goes-through), 4 to 7.
+- A `serverId` must be a server of the caller, or the answer is `404 server_not_found`.
 
 ## Verifying
 
-| Check | How | Passing looks like |
-|---|---|---|
-| Private ranges are refused | `npx vitest run test/source.test.ts -t isPrivateAddress` | Passing, including `169.254.169.254` and `::ffff:127.0.0.1` |
-| A public name pointing at a private address is refused | `npx vitest run test/source.test.ts -t "resolves to a private"` | Passing |
-| A mixed answer is refused | `npx vitest run test/source.test.ts -t "one public and one private"` | Passing |
-| A reference cannot escape its API path | `npx vitest run test/source.test.ts -t smuggle` | Passing for all four typed sources |
-| A source that lies about its length is still capped | `npx vitest run test/source.test.ts -t "lied about"` | `source_too_large` |
+| Rule | Test |
+|---|---|
+| Private and public addresses are told apart | `cargo test --lib tells_private_addresses_from_public_ones` |
+| A name needs public addresses only | `cargo test --lib refuses_a_name_unless_every_address_is_public` |
+| Redirects are checked | `cargo test --lib checks_every_redirect_like_the_first_address` |
+| The connection is checked too | `cargo test --lib connects_to_no_private_address_whatever_was_checked_before` |
+| A reference stays in its place | `cargo test --lib refuses_a_reference_that_would_lead_elsewhere` |
+| A false length does not help | `cargo test --lib counts_what_arrives_whatever_was_declared` |
+| The whole route | `cargo test --test server source::` |
 
-## Escalate, do not decide
+## Ask Before You Change
 
-* Allowing `http:`, or allowing an IP literal "just for testing".
-* Adding a source type whose reference is interpolated without a shape check.
-* Any request to skip `inspectJar` for a mirrored artifact because the host is trusted.
-
-## Not a finding here
-
-* **"The allowlist should be of hosts, not of address ranges."** A host allowlist would be
-  stricter and is worth having; the range check is what makes the *general* case safe, and
-  the two are not alternatives.
-* **"The fetch has no retry."** Deliberate. A failed resolve is a client-visible `400`, and
-  retrying a fetch the caller chose is a way to turn one request into several.
+- Allowing `http`, or a private address for a test.
+- Adding a kind of source whose reference is not checked.
+- Skipping the checks of a jar because its site is trusted.
 
 ## Open
 
-* **DNS rebinding is narrowed, not closed.** The hostname is resolved by `assertFetchable`
-  and again by the connection, and a record with a one-second TTL can differ between the two.
-  Closing it properly means resolving once and connecting to the address with a custom agent
-  that pins it. Not done.
-* **Redirects are not re-validated.** The injected fetcher follows redirects by default, and
-  a redirect to a private address is not currently checked. The fix is a fetcher configured
-  with `redirect: 'manual'` that re-runs `assertFetchable` on each hop.
-* **Mirrored artifacts are held in memory.** `SourceService` keeps its index in a `Map`, so
-  a restart loses it and two instances do not share it. `external_sources` records the
-  reference but not the storage key.
-
-## Summary
-
-Outbound fetches are constrained to HTTPS on hosts whose every resolved address is publicly
-routable, and each source type validates its reference before interpolating it into a URL.
-Mirrored artifacts are fetched, checked and stored by this service so the plugin's trust
-model stays intact. Two real gaps remain: redirects are not re-validated, and the resolve-then-connect
-window means DNS rebinding is reduced rather than eliminated.
+- **Which files were fetched is in memory.** After a restart a source is `404`, and its file stays in the storage.
+- **There is no rate limit.** A token with `artifact:read` can make the server fetch and store files again and again,
+  and no quota counts them.
+- **IPv6 addresses that stand for an IPv4 one behind a gateway**, `64:ff9b::/96` and `2002::/16`, count as public. It
+  matters only in a network with such a gateway.

@@ -1,104 +1,59 @@
 # syntax=docker/dockerfile:1
 
-# Central server for MCPluginManager.
-#
-# No build toolchain in any stage. better-sqlite3 is a native module, but it
-# ships its binaries inside the published package at prebuilds/ -- for glibc and
-# musl, x64 and arm64 -- so nothing here needs compiling.
-#
-# Getting that requires --ignore-scripts on every npm ci below. npm runs
-# `node-gyp rebuild` *by itself* for any package with a binding.gyp and no
-# install script of its own, which is what better-sqlite3 is; without the flag
-# the build dies looking for Python. See
-# .agents/decisions/0004-native-module-install.md.
-ARG NODE_VERSION=22-bookworm-slim
+# The MCEngine central server: one binary on a small Debian.
 
 # ---------------------------------------------------------------------------
-# Build: devDependencies included, TypeScript compiled to dist/.
+# Build.
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION} AS build
-WORKDIR /app
+FROM rust:1.100.1-slim-trixie AS build
+WORKDIR /src
 
-# The lockfile alone first, so a source edit does not invalidate the install
-# layer. npm ci installs exactly what the lockfile pins and fails if
-# package.json and the lockfile disagree, which is what makes the image
-# reproducible.
-COPY package.json package-lock.json ./
-RUN npm ci --ignore-scripts
+# The dependencies alone first, so an edit to the source does not build them again. The
+# stand-in sources are older than the real ones, or cargo would keep them.
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && touch src/lib.rs \
+ && cargo build --release --locked \
+ && rm -r src
 
-COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
-RUN npm run build
-
-# ---------------------------------------------------------------------------
-# Dependencies: the production set, installed on the image that will run it.
-# ---------------------------------------------------------------------------
-#
-# Not copied from the build stage. That stage's node_modules carries
-# devDependencies this must not ship, and a native module's binary is bound to
-# the platform and ABI it was installed for -- so it is installed again, here,
-# against this base image.
-FROM node:${NODE_VERSION} AS deps
-WORKDIR /app
-COPY package.json package-lock.json ./
-
-# Opening an in-memory database is the smallest thing that forces the native
-# addon to load. It is here so that a change breaking the prebuild path fails
-# *this build*, at the line responsible -- rather than producing an image that
-# builds cleanly and dies on its first request.
-RUN npm ci --omit=dev --ignore-scripts \
- && node -e "new (require('better-sqlite3'))(':memory:').close()" \
- && npm cache clean --force
+RUN touch src/main.rs src/lib.rs && cargo build --release --locked
 
 # ---------------------------------------------------------------------------
 # Runtime.
 # ---------------------------------------------------------------------------
-FROM node:${NODE_VERSION} AS runtime
+FROM debian:trixie-slim AS runtime
 WORKDIR /app
 
-# Every writable default points **into the volume below**, and that is the whole
-# rule: /app is created by WORKDIR as root and this image runs unprivileged, so
-# a default landing there cannot be written. DATABASE_URL is here for exactly
-# that reason -- src/config.ts defaults it to a relative `file:./dev.sqlite`,
-# which is right for `npm run dev` and fatal in a container.
-# test/image.test.ts asserts this file and the VOLUME line agree.
+# Every writable default points into the volume below: /app belongs to root, and the server
+# runs as another user. DATABASE_URL is here for that reason, since its default outside a
+# container is the relative `file:./dev.sqlite`. tests/server/repository.rs checks this.
 ENV NODE_ENV=production \
     PORT=3000 \
     STORAGE_DIR=/data/storage \
     DATABASE_URL=file:/data/app.sqlite
 
-# The official Node images already carry an unprivileged `node` user at uid
-# 1000. Nothing is installed at runtime, so root buys nothing past this point.
-# STORAGE_DIR is the one path the service writes to.
-RUN mkdir -p "${STORAGE_DIR}" && chown -R node:node /data
+# The certificates are for the HTTPS requests the server sends. Uid 1000 is the user of the
+# earlier Node image, so an existing volume stays writable.
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --uid 1000 --user-group --no-create-home --shell /usr/sbin/nologin server \
+ && mkdir -p "${STORAGE_DIR}" && chown -R server:server /data
 
-COPY --chown=node:node --from=deps  /app/node_modules ./node_modules
-COPY --chown=node:node --from=build /app/dist         ./dist
-COPY --chown=node:node package.json ./
+COPY --from=build /src/target/release/server-axum /usr/local/bin/server-axum
 
-USER node
+USER server
 EXPOSE 3000
 
-# Declared so an unmounted volume is an obvious anonymous one rather than
-# bytes that vanish with the container. Artifacts live here; the database does
-# too when DATABASE_PROVIDER is sqlite.
+# Declared, so a volume nobody mounted is an obvious anonymous one and not data that is
+# gone with the container.
 VOLUME ["/data"]
 
-# Readiness, not liveness. /health deliberately checks nothing, because an
-# orchestrator restarts what fails liveness and restarting does not fix an
-# unreachable database. Docker's HEALTHCHECK restarts nothing -- it publishes
-# the status that `depends_on: condition: service_healthy` and load balancers
-# gate on, which is readiness.
-#
-# node --eval rather than curl or wget: neither is in this base image, and Node
-# 22 has a global fetch, so the check adds no package.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node --eval "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# Readiness and not liveness: Docker restarts nothing here, it only publishes the status
+# that `depends_on` and load balancers wait for. The binary asks itself, so the image needs
+# no curl.
+HEALTHCHECK --interval=30s --timeout=6s --start-period=20s --retries=3 \
+  CMD ["server-axum", "healthcheck"]
 
-# Exec form, so node is PID 1 and receives SIGTERM directly -- src/index.ts
-# handles it and closes the server and the database before exiting. A shell
-# wrapper would swallow the signal and leave the container to be killed.
-#
-# Migrations run at startup, from a literal list compiled into dist/, so there
-# is no separate migrate step to forget.
-CMD ["node", "dist/index.js"]
+# The binary is PID 1 and gets SIGTERM itself. It applies migrations when it starts.
+CMD ["server-axum"]

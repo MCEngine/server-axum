@@ -1,0 +1,30 @@
+//! MCMultiverse: the routes under `/api/mcmultiverse`.
+//!
+//! One universe, so the pages and the equipment of an account are the same in every world
+//! and on every server of the network.
+
+use axum::Router;
+
+use super::universe::{self, PageFamily, PageTables, PathNames, page_routes};
+use crate::error::Result;
+use crate::state::AppState;
+
+pub fn routes() -> Router<AppState> {
+    universe::routes().merge(page_routes::<Multiverse>(""))
+}
+
+struct Multiverse;
+
+impl PageFamily for Multiverse {
+    const TABLES: &'static PageTables = &PageTables {
+        inventory: "mcmultiverse_account_inventory",
+        enderchest: "mcmultiverse_account_enderchest",
+        page_key: &["account_type", "account_uuid", "page_number"],
+        equipment: "mcmultiverse_account_equipment",
+        equipment_key: &["account_type", "account_uuid"],
+    };
+
+    async fn realm(_: &AppState, _: &PathNames) -> Result<Option<String>> {
+        Ok(None)
+    }
+}

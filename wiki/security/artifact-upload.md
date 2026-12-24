@@ -1,119 +1,72 @@
 # Artifact Upload
 
-[← Back to README](../../README.md)
+[Back to README](../../README.md)
 
-This service accepts jar files from the internet and serves them to Minecraft servers that
-will load them as code. If one line is worth keeping: **nothing a caller supplies ever
-becomes part of a filesystem path, and nothing is decompressed to find out how big it is.**
+The server takes jars from the internet and gives them to Minecraft servers, which run them. Two rules keep the server
+itself safe: **nothing a caller sends becomes part of a path, and no archive is ever unpacked.**
 
-## In this project
+## What an Upload Goes Through
 
-The upload path is `PUT /api/v1/products/:id/versions/:version`, in
-[`src/modules/product/routes.ts`](../../src/modules/product/routes.ts). It reaches:
+`PUT /api/v1/products/{id}/versions/{version}` checks in this order. The first failure ends the request, and nothing
+stays stored.
 
-- [`src/http/multipart.ts`](../../src/http/multipart.ts) — reads the body, capping the file
-  while streaming.
-- [`src/modules/product/service.ts`](../../src/modules/product/service.ts) — `publish`,
-  which orders the checks and owns the transaction.
-- [`src/modules/product/jar.ts`](../../src/modules/product/jar.ts) — `inspectJar` and
-  `safeFileName`.
-- [`src/lib/zip.ts`](../../src/lib/zip.ts) — the central-directory reader.
-- [`src/storage/index.ts`](../../src/storage/index.ts) — `generateStorageKey` and the disk
-  driver.
+| # | Check | Answer when it fails | Code |
+|---|---|---|---|
+| 1 | The caller has `artifact:write` and is `maintainer` of the organization | `403` | `src/modules/product/routes.rs` |
+| 2 | One file, not over the largest file of the organization. Counted while it arrives | `413 file_too_large`, `400` | `src/http/multipart.rs` |
+| 3 | The version and the other fields are valid, and no `version` is in the body | `400` | `src/modules/product/routes.rs` |
+| 4 | The file starts like a zip, and its directory can be read | `422 not_a_jar` | `src/util/zip.rs` |
+| 5 | No entry has an absolute path, a `..` or a symbolic link | `422 unsafe_archive` | `src/modules/product/jar.rs` |
+| 6 | At most 20,000 entries, 1 GiB unpacked, and 200 times the size of the file, as the directory declares them | `422 archive_too_large` | `src/modules/product/jar.rs` |
+| 7 | It has the descriptor of the product's `kind`, see below | `422 wrong_artifact_kind` | `src/modules/product/jar.rs` |
+| 8 | The version is new | `409 version_exists` | `src/modules/product/service.rs` |
+| 9 | The organization has room | `507 quota_exceeded` | `src/modules/product/service.rs` |
 
-Three properties hold across all of it, and each is a specific line rather than a principle:
+| `kind` | One of these files |
+|---|---|
+| `bukkit_plugin` | `plugin.yml`, `paper-plugin.yml` |
+| `mod_client`, `mod_server` | `fabric.mod.json`, `META-INF/mods.toml`, `META-INF/neoforge.mods.toml` |
 
-**The storage key is generated, not derived.** `generateStorageKey()` returns a sharded
-ULID. The uploaded filename is passed through `safeFileName` and stored in
-`product_files.file_name` as *data* — it is echoed in a `Content-Disposition` header and
-nowhere else. There is no code path that joins a caller-supplied string onto a path, which
-is why path traversal is not a check here but an absence.
+A form has at most 20 fields of 128 KiB; what is over that is dropped, not refused.
 
-**Nothing is decompressed.** `readCentralDirectory` reads entry names and declared sizes
-from the central directory. A zip bomb wins by being extracted; this never extracts.
+Checks 5 and 6 protect whoever unpacks the jar later. The server reads only the directory of the archive, so a zip bomb
+has nothing to blow up here.
 
-**The quota check is the write.** `ProductRepository.publish` claims quota with a
-conditional `UPDATE ... WHERE storage_used_bytes + ? <= storage_quota_bytes` and treats zero
-updated rows as a refusal. A read-then-write would let two uploads racing on a nearly-full
-quota both pass the read.
+## Why the Path Is Safe
 
-## Surfaces
+The server makes the name of the stored file itself (`src/storage/mod.rs`). The disk driver refuses any other name. The
+name of the uploaded file is reduced to its last part, without control characters and quotes, and is only data: it is
+stored in a column and sent in `Content-Disposition`.
 
-### Upload
+## Why the Quota Holds
 
-| File | Exposure | Guard |
-|---|---|---|
-| `src/http/multipart.ts` | Any caller with `artifact:write` | Cap enforced while streaming; the request fails rather than being silently truncated. One file, twenty fields, 128 KiB per field. |
-| `src/modules/product/jar.ts` | The uploaded bytes | Magic bytes, then a central-directory parse, then entry-name and symlink checks, then entry-count, declared-size and ratio limits, then a descriptor matching the product's `kind`. |
-| `src/lib/zip.ts` | The uploaded bytes | Reads only; every bounds check throws `ZipFormatError`, rendered as `422 not_a_jar`. |
-| `src/modules/product/service.ts` | The publish transaction | The object is written before the transaction, so a failure leaves an unreferenced object rather than a row pointing at nothing; a refused publish deletes it. |
-| `products.owner_org_id` | Product creation | Refused unless the account is of type `org` — the database cannot check it, so the service does. |
+The room is taken by an update that fails over the quota, in the transaction that adds the version. Two uploads at once
+cannot both take the last free megabyte.
 
-### Storage
-
-| File | Exposure | Guard |
-|---|---|---|
-| `src/storage/index.ts` `pathFor` | Storage keys | The key must match the generated pattern, and the resolved path must stay under the root. Both are unreachable if the layer above is correct, which is the reason they are there. |
-| `product_files.file_name` | Echoed in a header | `safeFileName` reduces to a basename and strips control characters, quotes and backslashes; the header value is quoted as well. |
-| `product_files` (schema) | Direct SQL | `CHECK (file_name not like '%/%' and not like '%\%')` and `CHECK (size_bytes > 0)`. |
-
-### Download
-
-| File | Exposure | Guard |
-|---|---|---|
-| `GET .../download` | Anyone, for a public product | `X-Artifact-SHA256` and `X-Artifact-Size` are set, and the plugin verifies before writing. A private or unlisted product answers `404` to a caller who may not see it. |
+The file is stored before the transaction. A failure can so leave a file that no version points to, but never a version
+without its file.
 
 ## Verifying
 
-| Check | How | Passing looks like |
-|---|---|---|
-| Every jar guard fires | `npx vitest run test/jar.test.ts` | 31 passing, including an escaping path, a backslash path, a symlink, a declared 4 GB expansion, and a mod jar sent as a plugin |
-| A rejected upload stores nothing | `npx vitest run test/product.test.ts -t "stores nothing"` | Passing: no object, no row |
-| The key is not derived from the filename | `npx vitest run test/product.test.ts -t "never derives"` | Passing: the key matches the generated pattern and does not contain the uploaded name |
-| The quota holds | `npx vitest run test/product.test.ts -t quota` | `507`, and only the first object stored |
-| No path is built from input | `grep -rn "join(.*file_name\|join(.*fileName" src/` | No matches |
+| Rule | Test |
+|---|---|
+| A refused upload stores nothing | `cargo test --test server stores_nothing_of_an_upload_it_refuses` |
+| Broken archives are refused | `cargo test --test server refuses_what_is_no_archive_or_a_broken_one` |
+| Escaping paths, links and bombs are refused | `cargo test --test server refuses_an_archive_that_harms_who_unpacks_it` |
+| The quota is charged and given back | `cargo test --test server charges_the_quota_and_gives_it_back` |
+| Two requests at once count once | `cargo test --test server two_requests_at_once_count_once` |
+| No path leads out of the storage folder | `cargo test --lib leaves_no_file_of_a_refused_stream_and_no_way_out_of_the_root` |
 
-## Escalate, do not decide
+## Ask Before You Change
 
-* Raising `MAX_UNCOMPRESSED_BYTES`, `MAX_ENTRIES` or `MAX_COMPRESSION_RATIO` because a real
-  jar was refused. Bring the jar; the limit may well be wrong, but it is not a thing to
-  loosen because something failed.
-* Accepting an archive that has no descriptor for its product kind.
-* Serving a stored object through any path the caller can influence.
-* Any request to skip checksum verification, on either side.
-
-## Not a finding here
-
-* **"The zip-slip check is pointless because the service never extracts."** It is here
-  because the panel might, and tooling downstream might. A guard that holds only while
-  nobody downstream extracts is not a guard.
-* **"`file_name` is attacker-controlled and is stored."** Deliberately. It is data, and its
-  only use is a quoted header value. The thing that is never attacker-controlled is
-  `storage_key`.
-* **"Uploads are not virus-scanned."** True, and out of scope — this service does not claim
-  a jar is safe to run, only that it is the exact jar its publisher uploaded, which is what
-  the checksum establishes.
+- Any of the limits of check 6, because a real jar was refused. Bring the jar.
+- Accepting an archive without a descriptor.
+- Any way to skip the checksum, on either side.
 
 ## Open
 
-* **No rate limit is enforced yet.** `wiki/information/api-contract.md` specifies 30 uploads
-  per hour per org and 600 downloads per hour per token; nothing implements them. Until it
-  does, the quota is the only thing bounding upload volume, and there is nothing bounding
-  download volume at all.
-* **Artifacts are not signed.** The checksum proves a download was not altered in transit
-  from this service; it does not prove the org uploaded it, so anyone who can write to
-  storage can substitute a jar and the recorded digest with it. An org signing key, with the
-  plugin verifying the signature rather than only the digest, would close that. It is the
-  single highest-value addition to this page.
-* **The disk driver is single-instance.** `createDiskStorage` writes to a local path, so two
-  instances behind a load balancer do not see each other's objects. The `Storage` interface
-  exists for an object-store driver; none is written.
-
-## Summary
-
-Path traversal is structurally absent rather than defended against: storage keys are
-generated and no caller-supplied string reaches a path. Archive attacks are handled by
-reading the central directory and never decompressing, with limits on entry count, declared
-size and expansion ratio. Quota is claimed by a conditional update, so it is race-free. The
-two real gaps are that nothing rate-limits uploads or downloads yet, and that artifacts are
-not signed — which means integrity is guaranteed in transit but authenticity is not.
+- **There is no rate limit** on uploads and downloads. The quota limits what is stored, nothing limits the traffic.
+- **Jars are not signed.** The checksum proves that a download is what this server has. It does not prove who uploaded
+  it: whoever can write to the storage and the database can replace both.
+- **Jars are not scanned.** The server says that a jar is the one its publisher uploaded, not that it is harmless.
+- **A file can be left behind** when the database fails in the middle of an upload. Nothing cleans it up.

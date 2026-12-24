@@ -11,6 +11,7 @@ npm-debug.log*
 
 # --- [ Build output ] ---
 /dist/
+/target/
 *.tsbuildinfo
 
 # --- [ Test output ] ---
@@ -31,6 +32,8 @@ npm-debug.log*
 # implements the driver -- and kept it out of the repository entirely.
 *.sqlite
 *.sqlite-journal
+*.sqlite-shm
+*.sqlite-wal
 /storage/
 
 # --- [ Editors ] ---

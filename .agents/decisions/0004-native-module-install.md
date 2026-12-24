@@ -4,7 +4,8 @@ description: Why npm ci runs with --ignore-scripts in the image, what it prevent
 tags:
   - agents/decision
 date: 2026-09-11
-status: accepted
+status: superseded
+superseded-by: "[[0009-rust-and-axum]]"
 ---
 
 # Installing the native module in the image

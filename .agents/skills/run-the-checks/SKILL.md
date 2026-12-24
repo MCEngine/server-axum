@@ -1,6 +1,6 @@
 ---
 name: run-the-checks
-description: Typechecks and tests server-expressjs with the package scripts. Use before every commit that changes src, test or configuration.
+description: Formats, lints, tests and audits server-axum with cargo, on all four databases. Use before every commit that changes code, tests or dependencies.
 metadata:
   tags: agents/skill area/testing
   related: "testing-rules repository-map"
@@ -9,34 +9,39 @@ metadata:
 
 # Run the Checks
 
-Outcome: `tsc --noEmit` and the full Vitest suite pass.
+Outcome: formatting, clippy, every test on every database, and the audit pass.
 
 ## When to Use
 
-- Before committing a change to `src/`, `test/` or configuration.
+- Before committing a change to `src/`, `tests/`, `Cargo.toml` or `Cargo.lock`.
 
 ## Prerequisites
 
-- Node 22 or later (`engines` in `package.json`) and dependencies installed from `package-lock.json`.
+- The newest stable Rust (`rustup update stable`) and `cargo install cargo-audit --locked`.
+- PostgreSQL, MySQL 8 and MariaDB servers with a user that may create databases.
 
 ## Steps
 
-1. Run both halves.
+1. Name the servers. Without a variable the tests of that provider do nothing.
    ```bash
-   npm run check
+   export TEST_POSTGRES_URL=postgres://postgres@127.0.0.1:5432/postgres
+   export TEST_MYSQL_URL=mysql://test:test@127.0.0.1:3306/mysql
+   export TEST_MARIADB_URL=mysql://test:test@127.0.0.1:3307/mysql
    ```
-2. To run a half on its own:
+2. Format and lint.
    ```bash
-   npm run typecheck
-   npm test
+   cargo fmt
+   cargo clippy --all-targets -- -D warnings
    ```
-3. To build the compiled output as production does:
+3. Test. One module on its own is `cargo test --test server news::`.
    ```bash
-   npm run build
-   npm start
+   cargo test
    ```
-4. For watch mode without a build step: `npm run dev`.
+4. Audit, after a change of dependencies.
+   ```bash
+   cargo audit
+   ```
 
 ## Verification
 
-- `npm run check` exits with code 0. A task is verified only when both halves pass.
+- Every command exits with code 0, and `cargo audit` prints no warning.

@@ -1,67 +1,71 @@
 ---
 name: Repository Map
-description: What lives where in server-expressjs, the stack, the package scripts, the version carrier and what is deliberately absent.
+description: What lives where in server-axum, the stack, the dependency rule, the version carrier and what is deliberately absent.
 tags:
   - agents/domain
   - area/architecture
 related:
   - "[[app-structure]]"
+  - "[[module-conventions]]"
   - "[Run the Checks](../skills/run-the-checks/SKILL.md)"
   - "[[container-image]]"
 source-paths:
-  - package.json
-  - tsconfig.json
+  - Cargo.toml
   - src/
-updated: 2026-12-05
+updated: 2026-12-24
 ---
 
 # Repository Map
 
-`MCEngine/server-expressjs`, package `@mcengine/server-expressjs`, MIT license, is the central Express server behind MCPluginManager. Human overview: `wiki/information/overview.md`.
+`MCEngine/server-axum` (before 1.0.0: `MCEngine/server-expressjs`, written in TypeScript), crate `mcengine-server-axum`, binary `server-axum`, MIT license, is the central server behind MCPluginManager. Human overview: `wiki/information/overview.md`.
 
 ## Identity
 
 - Clients of the HTTP API: `MCEngine/plugin-manager`, `MCEngine/client-reactjs`, and the MCEngine-family Minecraft plugins that use the central routes.
-- Version carrier: `version` in `package.json` (`0.7.0`). Each version has a change log at `wiki/logs/{Major}/{Minor}/{Patch}/CHANGELOG.md`.
+- Version carrier: `version` in `Cargo.toml` (and in `Cargo.lock`). Each version has a change log at `wiki/logs/{Major}/{Minor}/{Patch}/CHANGELOG.md`.
 
 ## Stack
 
-- Node `>=22` (`engines`), ES modules, Express 5, TypeScript 5.8 in strict mode with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`.
-- Runtime dependencies: `better-sqlite3`, `busboy`, `express`, `jose`, `kysely`, `mysql2`, `pg`, `zod`.
-- Tests: Vitest with Supertest. Commands: [Run the Checks](../skills/run-the-checks/SKILL.md).
+- Rust edition 2024, axum on Tokio, sqlx with a thin layer of its own: [[0009-rust-and-axum]], [[0010-own-layer-over-sqlx]].
+- `fips204` for ML-DSA-65 signatures, `jsonwebtoken` for access tokens, `scrypt` for passwords, `reqwest` for outgoing requests.
+
+## Dependency rule
+
+- Every dependency is the newest stable release, `Cargo.lock` is committed, and the `Dockerfile` names the newest stable Rust and Debian. ^dependency-rule
+- After `cargo update`, `cargo audit` reports nothing. Install it with `cargo install cargo-audit --locked`. A crate that is reported as unmaintained is replaced: `chrono` became `time` for that reason.
+- `cargo update --verbose` lists what a newer release exists for. `generic-array` and `matchit` stay behind because the crates that use them pin them.
+- Add a dependency only when the standard library and the crates that are there do not do the job.
 
 ## Structure
 
 | Path | Role |
 |------|------|
-| `src/index.ts` | Loads config, listens, shuts down on SIGTERM |
-| `src/app.ts` | Builds the app from its dependencies and never listens |
-| `src/config.ts` | The environment schema and the only reader of `process.env` |
-| `src/errors.ts` | `ApiError` and one constructor per status |
-| `src/http/` | Request context, error handler, one-file multipart, route params |
-| `src/routes/` | `health.ts` (liveness and readiness) and `meta.ts` (`GET /api/v1/meta`) |
-| `src/lib/` | Logger, ULIDs, clock, version compare, zip reader, private-range check, vectors, writable-path check |
-| `src/db/` | Typed schema, dialect types, connection factory, plugins, migrator, `migrations/`, `insertSerial`: [[persistence-rules]] |
-| `src/storage/` | Generated storage keys, disk and memory drivers |
-| `src/modules/identity/` | Accounts, profiles, handles, emails, orgs, membership, settings |
-| `src/modules/auth/` | Passwords, OAuth identities, sessions, scoped API tokens, guards, demo account |
-| `src/modules/product/` | The catalogue and `jar.ts` with the upload checks |
-| `src/modules/fleet/` | Registered servers, inventory and desired-state payload |
-| `src/modules/audit/` | Two event tables, written from the route layer |
-| `src/modules/source/` | Mirroring an artifact from an external site |
-| `src/modules/news/` | News with Markdown bodies, written by `NEWS_AUTHORS` |
-| `src/modules/central/` | Plugin central data, one folder per plugin family, plus the `ask_global` brain, behind `MCCENTRAL_SERVER_API_KEY` |
-| `test/` | Vitest suites and helpers |
-| `Dockerfile` | Container image: [[container-image]] |
-| `.env.example` | Template of every environment key |
+| `src/main.rs` | Serves, or runs `central-key` or `healthcheck` |
+| `src/app.rs`, `src/state.rs` | The routes, and what services work with: [[app-structure]] |
+| `src/config.rs` | The only reader of the environment |
+| `src/error.rs` | `Error` and one constructor per status |
+| `src/http/` | Pipeline, extractors, validation, uploads |
+| `src/routes/` | `health.rs` and `meta.rs` (`GET /api/v1/meta`) |
+| `src/util/` | Logger, ULIDs, clock, versions, zip directory, address check, vectors, JavaScript number and text rules |
+| `src/db/` | Statements, rows, one engine per provider, migrations: [[persistence-rules]] |
+| `src/storage/` | Disk and memory storage of artifacts |
+| `src/cli/` | The `central-key` command |
+| `src/modules/identity/` | Accounts, profiles, handles, emails, organizations, settings |
+| `src/modules/auth/` | Passwords, linked identities, sessions, API tokens, actor extractors, demo account |
+| `src/modules/product/` | The catalogue and the checks of an upload |
+| `src/modules/fleet/` | Registered servers, inventory and desired state |
+| `src/modules/audit/` | Two event tables, written from routes |
+| `src/modules/source/` | Mirroring an artifact from another site |
+| `src/modules/news/` | News, written by `NEWS_AUTHORS` |
+| `src/modules/central/` | One folder per plugin family, `keys/` and the guard, behind `MCCENTRAL_SERVER_API_KEY` |
+| `tests/server/` | Tests of the whole server: [[testing-rules]] |
 | `wiki/` | Human documentation |
 
 ## Deliberately Absent
 
-- Rate limiting, though the contract specifies the limits.
+- Rate limiting under `/api/v1`, though the contract specifies the limits. Central routes have it.
 - Artifact signing.
-- Redirect re-validation and a DNS-pinning fetch agent for external fetches.
-- An OAuth provider redirect. `linkIdentity` and `signInWithIdentity` exist and are tested.
+- An OAuth provider redirect. `link_identity` and `sign_in_with_identity` exist.
 - A CORS layer: [[0008-no-cors-layer]].
 - A CI workflow. There is no `.github/` directory.
-- The disk storage driver is single-instance.
+- Storage shared between instances.

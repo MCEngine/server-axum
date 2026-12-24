@@ -1,239 +1,137 @@
 # Data Model
 
-[← Back to README](../../README.md)
+[Back to README](../../README.md)
 
-Every table this service owns, what each column is for, and the constraints that carry a
-rule rather than describing one. Written before the schema was implemented, so it is the
-thing the implementation is checked against rather than a description of it.
-
-Types are given in PostgreSQL terms. The SQLite, MySQL and MariaDB equivalents are whatever
-the ORM maps them to; where a type genuinely cannot be portable, it is called out.
+Every table, what its columns mean, and the rules the database keeps by itself. The exact definition is in
+`src/db/migrations/`.
 
 ## Conventions
 
-**Identifiers are ULIDs**, stored as `char(26)`. They sort by creation time, carry no
-sequence a caller can enumerate, and are safe in a URL. `plugin_hosting` in the original
-sketch used an autoincrementing integer; that is a caller-guessable identifier on a table
-that names customer infrastructure, so it is a ULID here too.
+- **Ids are ULIDs** of 26 characters, made by the server. They sort by time and cannot be guessed. Tables of the
+  plugins use the ids the plugins know: UUIDs, codes, or numbers the database counts.
+- **Times are UTC** and named `*_at`. Nearly every table has `created_at`, and those whose rows change have
+  `updated_at`. The tables below leave both out.
+- **A closed set of values is a text with a `check`**, not a type of the database.
+- **A cooldown is stored as the time of the last change**, so a change of the 30 days works for old rows too.
 
-**Timestamps are `timestamptz`,** always UTC, named `*_at`. Every table has `created_at`.
-Tables whose rows are edited also have `updated_at`.
+| Written here | SQLite | PostgreSQL | MySQL, MariaDB |
+|---|---|---|---|
+| id | `text` | `char(26)` | `char(26)` |
+| time | `text`, ISO 8601 | `timestamptz` | `datetime(3)` |
+| text | `text` | `text` | `text`, 64 KB |
+| long text | `text` | `text` | `mediumtext`, 16 MB |
+| JSON | `text` | `jsonb` | `json` |
 
-**Deletes are soft where a reference can outlive the row** — `deleted_at timestamptz null` —
-and hard everywhere else. A product is soft-deleted because a fleet event references it and
-a download log entry should not lose its subject.
+## Accounts
 
-**A cooldown is stored as the timestamp of the last change**, never as the moment it
-expires. `handle_changed_at` plus thirty days is a policy the code applies; a stored
-`cooldown_until` freezes the policy into every existing row, so changing thirty days to
-fourteen would leave the old rows wrong.
-
-## Identity
-
-An **account** is a namespace. Users and organizations are the same kind of thing with
-different capabilities, which is why they share one table and one handle space: a user
-cannot take a handle an org holds, and the URL `/@name` does not need to know which it is.
+Users and organizations are one kind of thing with one set of handles, so a user cannot take the handle of an
+organization.
 
 ### `accounts`
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | ULID |
-| `type` | `enum('user','org')` | Immutable after creation |
-| `status` | `enum('active','suspended','deleted')` | Default `active` |
-| `created_at` | `timestamptz` | |
-| `updated_at` | `timestamptz` | |
+| `id` | id, key | |
+| `type` | `user`, `org` | Never changes |
+| `status` | text | `active` by default |
 
 ### `account_profiles`
 
-One row per account. Split from `accounts` because it changes often and `accounts` does not.
-
 | Column | Type | Notes |
 |---|---|---|
-| `account_id` | `char(26)` PK, FK → `accounts(id)` ON DELETE CASCADE | |
-| `handle` | `varchar(39)` UNIQUE | Lowercase `[a-z0-9][a-z0-9-]{0,38}`, no leading or trailing `-` |
-| `display_name` | `varchar(64)` | What the page shows |
-| `handle_changed_at` | `timestamptz` null | Null means never changed |
-| `avatar_url` | `text` null | |
-| `bio` | `text` null | |
-| `created_at`, `updated_at` | `timestamptz` | |
-
-**Lowercase is enforced by the database, not only by the handler** — a `CHECK (handle =
-lower(handle))` constraint, plus a unique index on `handle`. SQLite and MySQL differ on
-whether a plain unique index is case-sensitive, so the check is what makes the behaviour the
-same everywhere rather than depending on a collation.
-
-The thirty-day cooldown is `handle_changed_at + interval '30 days' > now()` → reject.
+| `account_id` | id, key | Goes with the account |
+| `handle` | `varchar(39)`, unique | Lower case, kept so by a `check` |
+| `display_name` | `varchar(64)` | |
+| `handle_changed_at` | time, null | Null until the first change. The next one is possible 30 days later |
+| `avatar_url`, `bio` | text, null | |
 
 ### `account_handle_history`
 
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `char(26)` PK | |
-| `account_id` | `char(26)` FK → `accounts(id)` | |
-| `handle` | `varchar(39)` | The handle that was released |
-| `released_at` | `timestamptz` | |
-
-Why it exists: without it, a released handle is instantly re-registrable by anyone watching,
-and every existing link to it silently points at a different namespace. With it, a released
-handle can be held for a grace period and old links can be answered rather than 404'd.
+`account_id`, `handle` and `released_at` of every handle an account gave up. It is a record only: somebody else can take
+a released handle at once.
 
 ### `account_emails`
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | |
-| `account_id` | `char(26)` FK → `accounts(id)` ON DELETE CASCADE | |
-| `email` | `varchar(254)` UNIQUE | Globally unique: one address, one account |
-| `is_primary` | `boolean` | Partial unique index: one `true` per account |
-| `verified_at` | `timestamptz` null | |
-| `created_at`, `updated_at` | `timestamptz` | |
-
-The original sketch called this `is_active`. That collides with verification — an address can
-be verified and not primary, or primary and not yet verified — so the two facts are two
-columns. Only a verified address may be made primary.
+| `id` | id, key | |
+| `account_id` | id | Goes with the account |
+| `email` | `varchar(254)`, unique | One address belongs to one account |
+| `is_primary` | boolean | At most one for each account. Only a verified address can become it |
+| `verified_at` | time, null | |
 
 ### `org_members`
 
 | Column | Type | Notes |
 |---|---|---|
-| `org_id` | `char(26)` FK → `accounts(id)` | Must be an account of type `org` |
-| `user_id` | `char(26)` FK → `accounts(id)` | Must be an account of type `user` |
-| `role` | `enum('owner','admin','maintainer','member')` | |
-| `invited_by` | `char(26)` null, FK → `accounts(id)` | |
-| `created_at`, `updated_at` | `timestamptz` | |
-| | | PK `(org_id, user_id)` |
-
-**Two foreign keys, not one.** The original sketch had a single `account_id`, which cannot
-express which user belongs to which organization — it is the one correction in this document
-that is a bug fix rather than a naming preference.
-
-**Exactly one owner**, enforced by a partial unique index on `(org_id) WHERE role = 'owner'`.
-The owner is whoever created the org. Transferring ownership is one transaction that demotes
-the old owner and promotes the new one; there is no moment with two, and no moment with
-none.
+| `org_id`, `user_id` | id, key together | Go with either account |
+| `role` | `owner`, `admin`, `maintainer`, `member` | Exactly one `owner` for each organization |
+| `invited_by` | id, null | |
 
 | Role | May |
 |---|---|
-| `owner` | Everything, including deleting the org and transferring ownership |
-| `admin` | Manage members, settings and tokens; everything a maintainer may |
-| `maintainer` | Create products, publish versions, delete versions |
-| `member` | Read private products |
+| `owner` | Everything, and hand the organization over |
+| `admin` | Manage members, settings, tokens and slugs, delete products, and what a maintainer may |
+| `maintainer` | Create and change products, publish and delete versions |
+| `member` | See private products |
 
 ### `org_settings`
 
 | Column | Type | Notes |
 |---|---|---|
-| `org_id` | `char(26)` PK, FK → `accounts(id)` | |
-| `membership_tier` | `enum('free','pro','enterprise')` | Default `free` |
-| `storage_quota_bytes` | `bigint` | Whole-org limit |
-| `storage_used_bytes` | `bigint` | Maintained inside the upload transaction |
-| `max_file_bytes` | `bigint` | Per-jar limit |
-| `created_at`, `updated_at` | `timestamptz` | |
+| `org_id` | id, key | |
+| `membership_tier` | text | `free` by default |
+| `storage_quota_bytes` | `bigint` | For the whole organization |
+| `storage_used_bytes` | `bigint` | Changed in the transaction that adds or deletes a file, by an update that fails over the quota |
+| `max_file_bytes` | `bigint` | For one jar |
 
-`storage_used_bytes` is denormalized on purpose. The alternative is summing
-`product_files.size_bytes` across every version of every product on each upload, which is a
-table scan on the hot path of the one operation that must not be slow.
+| Tier | Storage | Largest file |
+|---|---|---|
+| `free` | 1 GiB | 32 MiB |
+| `pro` | 50 GiB | 256 MiB |
+| `enterprise` | 512 GiB | 1 GiB |
 
-It is only correct if it is written in the **same transaction** as the file row, with the
-quota check reading the row `FOR UPDATE`. Two uploads racing on a nearly-full quota is
-exactly the case that a check-then-write outside a transaction gets wrong.
+No route changes the tier.
 
-## Authentication
-
-Three tables, because three different things are being modelled and the sketch's single
-`authentication` table would have conflated them: *how you prove who you are*, *a device
-that is currently signed in*, and *a machine credential that is not a person at all*.
+## Sign-In
 
 ### `credentials`
 
-| Column | Type | Notes |
-|---|---|---|
-| `account_id` | `char(26)` PK, FK → `accounts(id)` ON DELETE CASCADE | |
-| `password_hash` | `text` | Argon2id |
-| `password_updated_at` | `timestamptz` | |
-
-Only accounts of type `user` have a row. An org is never signed into directly.
-
-### `identities`
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `char(26)` PK | |
-| `account_id` | `char(26)` FK → `accounts(id)` ON DELETE CASCADE | |
-| `provider` | `enum('github','google','discord')` | |
-| `provider_user_id` | `varchar(255)` | |
-| `created_at` | `timestamptz` | |
-| | | UNIQUE `(provider, provider_user_id)` |
-
-This is what "log in with multiple Chrome accounts" means at the schema level: several
-provider identities resolving to one account. It is a different axis from `sessions` — one is
-*which credential you presented*, the other is *which device you are on*.
+`account_id` (key), `password_hash` and `password_updated_at`. The hash is scrypt with its parameters and salt in the
+text. Only a user has a row.
 
 ### `sessions`
 
+One row for each signed-in device.
+
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | |
-| `account_id` | `char(26)` FK → `accounts(id)` ON DELETE CASCADE | |
-| `refresh_token_hash` | `char(64)` UNIQUE | SHA-256 of the refresh token |
-| `device_label` | `varchar(64)` null | What the user named it |
-| `user_agent` | `text` null | |
-| `ip_last_seen` | `inet` / `varchar(45)` | `inet` on PostgreSQL, string elsewhere |
-| `created_at`, `last_used_at` | `timestamptz` | |
-| `expires_at` | `timestamptz` | |
-| `revoked_at` | `timestamptz` null | |
-
-One row per signed-in device. Signing in on a second machine or a second browser profile
-creates a second row; neither evicts the other, and either can be revoked alone. **Access
-tokens are short-lived JWTs and are not stored** — only refresh tokens are, and only as
-digests.
-
-### `email_verifications` and `password_resets`
-
-Same shape, separate tables because they expire on different schedules and are consumed by
-different flows.
-
-| Column | Type |
-|---|---|
-| `id` | `char(26)` PK |
-| `account_id` | `char(26)` FK → `accounts(id)` |
-| `email` | `varchar(254)` |
-| `token_hash` | `char(64)` UNIQUE |
-| `expires_at` | `timestamptz` |
-| `consumed_at` | `timestamptz` null |
+| `id` | id, key | |
+| `account_id` | id | Goes with the account |
+| `refresh_token_hash` | `char(64)`, unique | SHA-256. Access tokens are not stored |
+| `device_label` | `varchar(64)`, null | |
+| `user_agent` | text, null | |
+| `ip_last_seen` | `varchar(45)`, null | |
+| `last_used_at`, `expires_at` | time | |
+| `revoked_at` | time, null | |
 
 ### `api_tokens`
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | |
-| `owner_account_id` | `char(26)` FK → `accounts(id)` | User or org |
-| `name` | `varchar(64)` | What it is for, shown in the panel |
-| `token_prefix` | `char(8)` | Non-secret, indexed, shown in the panel |
-| `token_hash` | `char(64)` UNIQUE | SHA-256 of the full secret |
-| `scopes` | `text[]` / JSON | See below |
-| `expires_at` | `timestamptz` null | |
-| `last_used_at` | `timestamptz` null | |
-| `revoked_at` | `timestamptz` null | |
-| `created_by` | `char(26)` FK → `accounts(id)` | |
-| `created_at` | `timestamptz` | |
+| `id` | id, key | |
+| `owner_account_id` | id | The user or organization the token acts for |
+| `name` | `varchar(64)` | |
+| `token_prefix` | `char(8)`, indexed | Not secret. Finds the row, and tells tokens apart in a list |
+| `token_hash` | `char(64)`, unique | SHA-256. A token is random, so it needs no slow hash |
+| `scopes` | text | A JSON list |
+| `expires_at`, `last_used_at`, `revoked_at` | time, null | |
+| `created_by` | id | The person who made it |
 
-**The token itself is never stored.** It is shown once, at creation. `token_prefix` exists so
-the panel can list tokens recognisably and so lookup is an indexed hit on eight characters
-rather than a scan hashing every row.
+### `identities` and `verification_tokens`
 
-SHA-256 rather than Argon2 here, deliberately: an API token is 32 bytes of entropy from a
-CSPRNG, not a human-chosen password, so it is not brute-forceable and the hash is on the hot
-path of every download.
-
-| Scope | Grants |
-|---|---|
-| `artifact:read` | Download any version the owner may see |
-| `artifact:write` | Publish a version — the CI/CD scope |
-| `product:write` | Create and edit products |
-| `fleet:read` | Read the desired state for a server |
-| `fleet:write` | Register a server and report installed plugins |
+`identities` links an account of another provider (`provider`, `provider_user_id`) to a user. `verification_tokens` holds
+the digests for verifying an address and for resetting a password, told apart by `purpose`. No route writes to them yet.
 
 ## Catalogue
 
@@ -241,92 +139,53 @@ path of every download.
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | ULID, unique across every org |
-| `slug` | `varchar(64)` UNIQUE | Lowercase; the `:product_id` in the URL |
-| `owner_org_id` | `char(26)` FK → `accounts(id)` | Must be type `org` |
-| `name` | `varchar(128)` | |
-| `summary` | `varchar(256)` | |
-| `description` | `text` | Markdown, rendered by the panel |
-| `kind` | `enum('bukkit_plugin','mod_client','mod_server')` | |
-| `repo_url` | `text` null | Shown only when set |
-| `homepage_url` | `text` null | |
-| `license` | `varchar(64)` null | |
-| `visibility` | `enum('public','unlisted','private')` | Default `public` |
-| `slug_changed_at` | `timestamptz` null | Thirty-day cooldown, same rule as handles |
-| `downloads_count` | `bigint` | Denormalized counter |
-| `created_at`, `updated_at` | `timestamptz` | |
-| `deleted_at` | `timestamptz` null | Soft delete |
+| `id` | id, key | |
+| `slug` | `varchar(64)`, unique | Lower case. Unique on the whole server, so an address needs no organization |
+| `owner_org_id` | id | An account of type `org`. The server checks this, the database cannot |
+| `name`, `summary` | `varchar(128)`, `varchar(256)` | |
+| `description` | text, null | Markdown |
+| `kind` | `bukkit_plugin`, `mod_client`, `mod_server` | |
+| `repo_url`, `homepage_url` | text, null | |
+| `license` | `varchar(64)`, null | |
+| `visibility` | `public`, `unlisted`, `private` | `public` by default |
+| `slug_changed_at` | time, null | As `handle_changed_at` |
+| `downloads_count` | `bigint` | |
+| `deleted_at` | time, null | A deleted product keeps its row, because events point to it |
 
-**Only an org owns a product.** A user who wants to publish creates an org and becomes its
-owner. This is a domain rule, not a permission that gets relaxed: `owner_org_id` references
-an account whose `type` must be `org`, checked in the application layer because no portable
-`CHECK` can follow a foreign key.
-
-**Slugs are globally unique, by request.** The API addresses products by `id`, so a globally
-unique slug needs no org qualifier in a URL. The cost is real and worth stating: whoever
-registers `essentials` holds it against every other org, and orgs will race for names. A
-GitHub-style `org/product` pair avoids that; `id` is already global and opaque, so the API
-keeps its advantage either way. This is a decision, not an oversight.
-
-### `product_slug_history`
-
-Same shape and same reason as `account_handle_history`.
+`product_slug_history` does for slugs what `account_handle_history` does for handles.
 
 ### `product_versions`
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | |
-| `product_id` | `char(26)` FK → `products(id)` | |
-| `version` | `varchar(64)` | As published, e.g. `1.10.0` |
-| `version_norm` | `varchar(64)` | Zero-padded for ordering |
-| `channel` | `enum('release','beta','alpha')` | Default `release` |
-| `changelog` | `text` null | |
-| `is_latest` | `boolean` | Partial unique on `(product_id, channel) WHERE is_latest` |
-| `published_at` | `timestamptz` null | Null until published |
-| `created_at` | `timestamptz` | |
-| | | UNIQUE `(product_id, version)` |
+| `id` | id, key | |
+| `product_id` | id | |
+| `version` | `varchar(64)` | Unique in the product |
+| `version_norm` | `varchar(64)`, indexed | Sorts versions as text |
+| `channel` | `release`, `beta`, `alpha` | |
+| `changelog` | text, null | |
+| `is_latest` | boolean | At most one for each channel of a product |
+| `published_at` | time, null | |
 
-**`version_norm` is the column that makes updates work.** Compared as text, `1.9.0` sorts
-above `1.10.0`, and a plugin comparing versions that way updates backwards. Each numeric
-component is zero-padded to a fixed width on write — `1.10.0` → `00001.00010.00000` — so a
-plain string comparison in any of the four databases orders correctly without a
-database-specific semver function.
+`version_norm` has four numbers of five digits, and `|` with the suffix. `1.10.0-beta.1` becomes
+`00001.00010.00000.00000|beta.1`. As plain text `1.9.0` would come after `1.10.0`.
 
 ### `product_files`
 
 | Column | Type | Notes |
 |---|---|---|
-| `version_id` | `char(26)` **PK**, FK → `product_versions(id)` ON DELETE CASCADE | |
-| `file_name` | `varchar(255)` | The name as offered for download; sanitized, no separators |
-| `storage_key` | `text` | Generated, opaque; never derived from `file_name` |
-| `size_bytes` | `bigint` | |
-| `sha256` | `char(64)` | What the plugin verifies against |
+| `version_id` | id, **key** | So a version has at most one jar |
+| `file_name` | `varchar(255)` | The name for the download. No slash and no backslash, kept so by a `check` |
+| `storage_key` | `varchar(255)`, unique | Made by the server. The only thing that leads to a file |
+| `size_bytes` | `bigint` | Over 0 |
+| `sha256` | `char(64)` | |
 | `content_type` | `varchar(64)` | |
-| `uploaded_by` | `char(26)` null, FK → `accounts(id)` | Null when a token published it |
-| `upload_source` | `enum('web','ci')` | |
-| `created_at` | `timestamptz` | |
-
-**The primary key is `version_id`, and that is the whole point.** "One product page carries
-one jar" becomes a thing the database cannot represent otherwise, rather than a check in a
-handler that a later refactor routes around. Two jars means two products.
-
-**`storage_key` and `file_name` are separate columns for a security reason**, not a
-formatting one. `file_name` is attacker-controlled and is only ever echoed in a
-`Content-Disposition` header; `storage_key` is generated by the service and is the only thing
-that reaches a filesystem or an object store. Nothing joins user input onto a path.
+| `uploaded_by` | id, null | |
+| `upload_source` | `web`, `ci` | |
 
 ### `product_compatibility`
 
-| Column | Type | Notes |
-|---|---|---|
-| `version_id` | `char(26)` FK → `product_versions(id)` ON DELETE CASCADE | |
-| `platform` | `enum('spigot','paper','folia','fabric','forge','neoforge')` | |
-| `minecraft_version` | `varchar(32)` | |
-| | | PK `(version_id, platform, minecraft_version)` |
-
-Without this the plugin can download a jar for the wrong platform and only find out when the
-server fails to start it.
+`version_id`, `platform` and `minecraft_version`, all three the key.
 
 ## Fleet
 
@@ -334,254 +193,193 @@ server fails to start it.
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `char(26)` PK | |
-| `owner_account_id` | `char(26)` FK → `accounts(id)` | |
-| `server_key` | `char(26)` UNIQUE | The identity the plugin's `config.yml` carries |
-| `server_url` | `text` null | UNIQUE per owner, not globally |
+| `id` | id, key | |
+| `owner_account_id` | id | |
+| `server_key` | `char(26)`, unique | What the plugin on the server knows itself by |
 | `name` | `varchar(64)` | |
-| `platform` | `enum('spigot','paper','folia')` | Reported by the plugin |
-| `mc_version` | `varchar(32)` | Reported by the plugin |
-| `agent_version` | `varchar(32)` | The MCPluginManager version running there |
-| `last_seen_at` | `timestamptz` null | |
-| `created_at`, `updated_at` | `timestamptz` | |
-
-**`server_url` is not the identity, and it is not globally unique.** The sketch made it both.
-Two operators can legitimately run behind the same hostname, a server behind NAT has no
-public URL at all, and a URL changes when a host does — none of which should orphan a
-server's history. The identity is `server_key`, generated at registration and written into
-`config.yml`; the URL is optional metadata, unique only within one owner's fleet.
+| `server_url` | text, null | One owner uses an address once, which the server checks and not the database. Two owners may use the same |
+| `platform`, `mc_version`, `agent_version` | text, null | As the server reported them |
+| `last_seen_at` | time, null | |
 
 ### `server_plugins`
 
 | Column | Type | Notes |
 |---|---|---|
-| `server_id` | `char(26)` FK → `minecraft_servers(id)` ON DELETE CASCADE | |
-| `plugin_id` | `varchar(64)` | The `name:` from that jar's `plugin.yml` |
-| `product_id` | `char(26)` null, FK → `products(id)` | Set once matched to the catalogue |
-| `installed_version` | `varchar(64)` null | What is on disk now |
-| `installed_sha256` | `char(64)` null | |
-| `desired_version` | `varchar(64)` null | What the panel says should be there |
-| `state` | `enum('installed','pending_update','pending_delete','failed')` | |
-| `last_error` | `text` null | |
-| `created_at`, `updated_at` | `timestamptz` | |
-| | | PK `(server_id, plugin_id)` |
-
-**The composite key is the fix for a contradiction in the sketch**, which asked for
-`plugin_id` to be unique and to be duplicated, with `server_id` as the primary key. What was
-meant is unique *within* a server and repeated *across* servers, and `PK (server_id,
-plugin_id)` is exactly that. A primary key on `server_id` alone would allow one plugin per
-server.
-
-**`desired_version` and `state` are what make this a control plane** rather than an
-inventory. Without them the table records what happened; with them the panel can express an
-intent and the difference between the two columns is the work the plugin has to do.
+| `server_id`, `plugin_id` | key together | `plugin_id` is the `name` in the `plugin.yml` |
+| `product_id` | id, null | |
+| `installed_version`, `installed_sha256` | null | What the server reported |
+| `desired_version` | `varchar(64)`, null | What the panel asked for. The difference is the work of the server |
+| `state` | `installed`, `pending_update`, `pending_delete`, `failed` | |
+| `last_error` | text, null | |
 
 ### `external_sources`
 
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `char(26)` PK | |
-| `product_id` | `char(26)` null, FK → `products(id)` | Null for a one-off |
-| `server_id` | `char(26)` null, FK → `minecraft_servers(id)` | |
-| `source_type` | `enum('spigotmc','modrinth','hangar','github_release','direct_url')` | |
-| `source_ref` | `text` | Resource id, or a URL for `direct_url` |
-| `created_at` | `timestamptz` | |
-
-How "download from various websites" is modelled: a resolver turns a `(source_type,
-source_ref)` pair into a downloadable file and a checksum, and everything downstream treats
-the result the same as a catalogue artifact.
+`source_type`, `source_ref`, and the `product_id` and `server_id` it was fetched for, each of them may be null. Where the
+fetched file is kept is in memory only.
 
 ## Logs
 
-Two tables, because the two have different readers, different retention and different volume.
-An operator debugging a failed update should not be reading past org membership changes, and
-an org owner auditing who deleted a product should not be paging through version checks.
+`audit_events` is what people do. `actor_account_id` and `actor_token_id` say who, `subject_type` and `subject_id` to
+what, `action` and `metadata` (JSON) what, and `ip` and `user_agent` from where.
 
-### `audit_events`
+`fleet_events` is what servers do: `server_id`, `product_id`, `version_id`, `action`, `detail` (JSON) and `bytes_sent`.
 
-Things people do.
+Neither is ever cleaned up by the server.
 
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `char(26)` PK | |
-| `actor_account_id` | `char(26)` null, FK → `accounts(id)` | |
-| `actor_token_id` | `char(26)` null, FK → `api_tokens(id)` | Set when a token acted |
-| `subject_type` | `varchar(32)` | `account`, `org`, `product`, `product_version`, `server` |
-| `subject_id` | `varchar(64)` | |
-| `action` | `varchar(64)` | `org.created`, `account.handle_changed`, `product.deleted` |
-| `metadata` | `json` | |
-| `ip` | `varchar(45)` null | |
-| `user_agent` | `text` null | |
-| `created_at` | `timestamptz` | |
+## News
 
-Both actor columns are nullable and at most one is set: a request is authenticated by a
-session or by a token, and knowing which is often the point of the audit entry.
+`news` holds `author_account_id`, `title`, `summary`, `body` (Markdown) and `hidden_at`, which is null for a visible
+article.
 
-### `fleet_events`
+## Central Plugin Data
 
-Things servers do.
-
-| Column | Type | Notes |
-|---|---|---|
-| `id` | `char(26)` PK | |
-| `server_id` | `char(26)` FK → `minecraft_servers(id)` ON DELETE CASCADE | |
-| `product_id` | `char(26)` null, FK → `products(id)` | |
-| `version_id` | `char(26)` null, FK → `product_versions(id)` | |
-| `action` | `enum('version_check','download','install','update','delete','failed')` | |
-| `detail` | `json` null | |
-| `bytes_sent` | `bigint` null | |
-| `created_at` | `timestamptz` | |
-
-`version_check` is high-volume by design — every server, every interval — so this table is
-partitioned or pruned by `created_at` and is never joined against on a request path.
-
-## Central plugin data
-
-The tables behind the [Central Plugin API](central-api.md). Each is prefixed with the plugin
-that owns it, and its columns are named as that plugin's own SQL backend names them, so a
-network moving off a shared database moves the same shape. None of them references an
-account: a game server is not a person here.
-
-Where a plugin parses an integer id, the key is auto-numbered (`serial` on PostgreSQL,
-`AUTOINCREMENT`/`AUTO_INCREMENT` elsewhere) rather than a ULID.
+The tables behind the [Central Plugin API](central-api.md). The name starts with the plugin. No table here points to
+`accounts` above: a player is not a person who signs in.
 
 ### `central_api_keys`
 
-Keys issued with `npm run central-key`. `id` (UUID, also the `key=` of a signature), unique
-`name`, `public_key` (Base64 of the raw 1952 byte ML-DSA-65 public key; the seed that signs is
-never stored), `scopes` (comma separated route families or `*`), `created_at`, `last_used_at`
-(written at most once a minute) and `revoked_at` (null while active).
+The issued keys: `id` (a UUID, the `key` of a signature), `name` (unique), `public_key` (Base64 of the 1952 bytes of an
+ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (written at most once a minute) and
+`revoked_at`.
 
-### MCIdentity family
+### MCIdentity
 
 | Table | Key | Notes |
 |---|---|---|
 | `mcidentity_professions` | `system_code` | |
 | `mcidentity_player_stats` | `player_uuid` | `stat_points` and the nine stats |
-| `mcidentity_player_professions` | `player_uuid` | `profession_code` → professions: the one profession worn |
+| `mcidentity_player_professions` | `player_uuid` | `profession_code`, the one profession the player wears |
 | `mcidentity_player_profession_progress` | (`player_uuid`, `profession_code`) | `level` and `exp`, kept while another profession is worn |
-| `mcidentity_profession_logs` | auto-numbered `id` | `player_uuid`, `profession_code`, `action_type` |
-| `mcidentity_skills`, `mcidentity_runes` | `system_code` | The add-ons' catalogues |
-| `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | `item_code` holds a whole serialized item for a skill (long text) and a code of at most 255 characters for a rune. No foreign key: an add-on may write before the core plugin's player row lands |
+| `mcidentity_profession_logs` | counted `id` | `player_uuid`, `profession_code`, `action_type` |
+| `mcidentity_skills`, `mcidentity_runes` | `system_code` | What the add-ons offer |
+| `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | `item_code` holds a whole serialized item for a skill (long text), or the code of a rune. No reference to the player, because an add-on may write first |
 | `mcidentity_cosmetics` | `player_uuid` | `skin` and `aura` |
 
 ### MCEconomy, Market and SlayerRewards
 
 | Table | Key | Notes |
 |---|---|---|
-| `mceconomy_accounts` | (`account_type`, `account_uuid`) | `account_type` is `player` for a player's wallet, or a type another plugin defines |
-| `mceconomy_currencies` | auto-numbered `id` | `system_code` unique; `is_transferable` |
-| `mceconomy_wallets` | (`account_type`, `account_uuid`, `currency_id`) | → accounts, cascade; → currencies. `amount` is `bigint` |
-| `mceconomy_logs` | auto-numbered `id` | The ledger; indexed by account |
-| `market_items` | (`market_name`, `item_index`) | Prices are `bigint`; `-1` means "not for sale" in the plugin |
-| `slayerrewards_kills`, `slayerrewards_rewards` | auto-numbered `id` | Indexed by (`player_uuid`, `id`) for "newest first" |
+| `mceconomy_accounts` | (`account_type`, `account_uuid`) | |
+| `mceconomy_currencies` | counted `id` | `system_code` unique; `is_transferable` |
+| `mceconomy_wallets` | (`account_type`, `account_uuid`, `currency_id`) | Goes with the account. `amount` is `bigint` |
+| `mceconomy_logs` | counted `id` | Every transaction |
+| `market_items` | (`market_name`, `item_index`) | Prices are `bigint`. The plugin writes `-1` for "not for sale" |
+| `slayerrewards_kills`, `slayerrewards_rewards` | counted `id` | |
 
 ### MCAgents
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcagents_platforms` | auto-numbered `id` | `display_name` unique |
-| `mcagents_models` | (`platform_id`, `model_id`) | → platforms, cascade |
-| `mcagents_accounts` | (`account_type`, `account_uuid`, `platform_id`) | → platforms, cascade. `token` is ciphertext the plugin encrypted |
+| `mcagents_platforms` | counted `id` | `display_name` unique |
+| `mcagents_models` | (`platform_id`, `model_id`) | Goes with the platform |
+| `mcagents_accounts` | (`account_type`, `account_uuid`, `platform_id`) | Goes with the platform. `token` was encrypted by the plugin |
 | `mcagents_sessions` | (`account_type`, `account_uuid`) | The selected model |
-| `mcagents_logs` | auto-numbered `id` | Chat transcripts; indexed by account and `id` |
+| `mcagents_logs` | counted `id` | Conversations |
 | `mcagents_prompts` | (`account_type`, `account_uuid`, `prompt_id`) | Saved prompts and the tools they may use |
 
 ### MCMembership, MCAgentsChat, MCPackage and MCLog
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcmembership_memberships` | (`account_type`, `account_uuid`, `type`) | `ended_at` `NULL` never ends; served as `ended_time` |
-| `mcmembership_archived` | auto-numbered `id` | Where an archived membership goes |
-| `mcagentschat_sessions` | `session_id` | `turns` is a JSON array of `{role, content}` |
-| `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is free text as the plugin recorded it |
-| `mclog_logs` | auto-numbered `id` | |
-| `mclog_embeddings` | (`log_id`, `model_name`) | → logs, cascade. The vector is JSON text; similarity is computed in the application, so no engine needs a vector type |
+| `mcmembership_memberships` | (`account_type`, `account_uuid`, `type`) | Null in `ended_at` never ends |
+| `mcmembership_archived` | counted `id` | Where an archived membership goes |
+| `mcagentschat_sessions` | `session_id` | `turns` is a JSON list |
+| `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is text, as the plugin wrote it |
+| `mclog_logs` | counted `id` | |
+| `mclog_embeddings` | (`log_id`, `model_name`) | Goes with the entry. `embedding` is a JSON list. The server compares vectors itself, so no database needs a type for them |
 
 ### MCStory
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcstory_stories` | `id`, the UUID MCStory gave the story | `account_type` and `account_uuid` both `NULL` is a story about the world; indexed by `created_at` and by (`account_type`, `account_uuid`, `created_at`) |
-| `mcstory_achievements` | (`account_type`, `account_uuid`, `achievement_key`) | Held once per account; a repeat award keeps the first row |
+| `mcstory_stories` | `id`, a UUID | A story about the world has no account |
+| `mcstory_achievements` | (`account_type`, `account_uuid`, `achievement_key`) | |
 
-Migration `009-mcstory-accounts` moved the rows `008` wrote, which were keyed by `player_uuid`, to `player` accounts.
+### Shared by the Universe Plugins
 
-### MCMultiverse and MCRealm
-
-Migration `010`. The tables both plugins use carry a `universe_` prefix because `accounts` above
-is the web account table: `universe_accounts` and `universe_account_property` (page limits,
-default 1) keyed by `account_type` + `account_uuid`; `universe_account_session`, one lock row
-per account naming the game server that holds it; `universe_worlds` (an optional owner account)
-and `universe_world_property` (unique `world_name`, `environment`); `universe_world_chest`, one
-row per chest block, unique on `world_id, x, y, z`, so each half of a double chest is its own
-row. `mcmultiverse_account_inventory` and `mcmultiverse_account_enderchest` key a page by
-account and `page_number`; `mcmultiverse_account_equipment` holds one row per account.
-`mcrealm_realm_types` (unique `system_code`), `mcrealm_realms` (a type and an optional owner),
-`mcrealm_realm_property` (unique `realm_name`) and `mcrealm_realm_world` (a world in exactly one
-realm) describe realms; `mcrealm_account_inventory`, `mcrealm_account_enderchest` and
-`mcrealm_account_equipment` put `realm_id` in front of the account key. Every contents column
-is `longText`: `mediumtext` on MySQL and MariaDB, `text` elsewhere. Account foreign keys are
-composite and cascade, except a world's or realm's owner, which restricts.
-
-
-`universe_world_property.status` is `open` or `closed` (default `open`); worlds are closed, never
-deleted. `universe_world_access` holds a world's access rules: `id`, `world_id` (cascade),
-`rule` (`require`, `allow` or `deny`), `membership_type` for `require`, `account_type` and
-`account_uuid` for `allow` and `deny`, and `created_at`. `universe_account_membership` holds one
-membership type per account (primary key and cascade to `universe_accounts`) with an optional
-`expires_at`; past it the membership counts as none. `mcrealm_realm_property.status` and
-`mcrealm_realm_access` do the same for realms: realms are closed, never deleted.
-
-`mcrealm_instances` (primary key `server_id`) holds each MCRealm instance's `name`, transfer
-`host` and `port`, `max_worlds` and `heartbeat_at`. `mcrealm_world_leases` (primary key
-`world_id`, so one holder per world; cascades from the world and the instance) holds
-`server_id`, `acquired_at` and `expires_at`. `mcrealm_transfer_tickets` (primary key
-`ticket_hash`, the SHA-256 of the ticket) holds the account, `world_id`, `target_server_id` and
-`expires_at`; a consumed or expired ticket is deleted. `mcrealm_world_bundles` (primary key
-`world_id`) names the storage object holding a world's current zipped folder (`storage_key`,
-`size_bytes`, `sha256`, `uploaded_by`); a replaced object is deleted from storage.
-### The central brain
+MCMultiverse, MCRealm, MCPass, MCBackpack and MCAchievement share the accounts in `universe_accounts`. The other tables
+here belong to MCMultiverse and MCRealm.
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcagents_knowledge` | auto-numbered `id` | Pages the brain searches: `title`, `content`, `source` |
-| `mcagents_knowledge_embeddings` | (`knowledge_id`, `model_name`) | → knowledge, cascade. JSON vector |
+| `universe_accounts` | (`account_type`, `account_uuid`) | |
+| `universe_account_property` | the account | `inventory_page_limit` and `enderchest_page_limit`, 1 by default |
+| `universe_account_session` | the account | The game server that holds the account, and since when |
+| `universe_account_membership` | the account | One `membership_type`, with an optional `expires_at` |
+| `universe_worlds` | `id`, a UUID | An optional owner, who cannot be deleted while the world is there |
+| `universe_world_property` | `world_id` | `world_name` (unique), `environment`, and `status` `open` or `closed` |
+| `universe_world_access` | `id` | `rule` (`require`, `allow`, `deny`) with a `membership_type` or an account |
+| `universe_world_chest` | `id` | One block, unique by `world_id`, `x`, `y`, `z`. A double chest is two rows |
 
-## What the schema enforces on its own
+### MCMultiverse and MCRealm
 
-The rules below are constraints, not handler code, because a rule that lives only in a
-handler is a rule a later refactor can route around without failing a test.
+| Table | Key | Notes |
+|---|---|---|
+| `mcmultiverse_account_inventory`, `mcmultiverse_account_enderchest` | the account, `page_number` | `contents` is long text |
+| `mcmultiverse_account_equipment` | the account | The same |
+| `mcrealm_account_inventory`, `mcrealm_account_enderchest` | `realm_id`, the account, `page_number` | The same |
+| `mcrealm_account_equipment` | `realm_id`, the account | The same |
+| `mcrealm_realm_types` | counted `id` | `system_code` is unique |
+| `mcrealm_realms` | `id`, a UUID | A type and an optional owner |
+| `mcrealm_realm_property` | `realm_id` | `realm_name` (unique), `display_name`, `status` |
+| `mcrealm_realm_access` | `id` | As `universe_world_access` |
+| `mcrealm_realm_world` | `world_id` | So a world is in one realm |
+| `mcrealm_instances` | `server_id` | Address, `max_worlds`, `heartbeat_at` |
+| `mcrealm_world_leases` | `world_id` | So one instance loads a world. `server_id`, `expires_at` |
+| `mcrealm_transfer_tickets` | `ticket_hash`, a SHA-256 | Who may arrive where until when. Deleted when used or too old |
+| `mcrealm_world_bundles` | `world_id` | `storage_key`, `size_bytes`, `sha256`, `uploaded_by`. A replaced file is deleted |
 
-| Rule | Enforced by |
+### MCPass, MCBackpack and MCAchievement
+
+| Table | Key | Notes |
+|---|---|---|
+| `mcpass_definitions` | `id`, a text | `head_texture`, and the price of a level: `currency`, `level_cost`, `max_level` |
+| `mcpass_items` | (`pass_id`, `page_index`) | Goes with the definition. `contents` is long text |
+| `mcpass_passes` | counted `id` | Unique by account and `mcpass_id`. `is_active`, `points`, `level`, `ends_at`. Goes with the account |
+| `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), and an optional owner, who cannot be deleted while the backpack is there |
+| `mcachievement_progress` | the account, `achievement_id` | `tier`, and `unlocked_at` or null. Goes with the account |
+
+### Central Brain
+
+| Table | Key | Notes |
+|---|---|---|
+| `mcagents_knowledge` | counted `id` | `title`, `content`, `source` |
+| `mcagents_knowledge_embeddings` | (`knowledge_id`, `model_name`) | As `mclog_embeddings` |
+
+## Rules the Database Keeps
+
+| Rule | Kept by |
 |---|---|
-| A handle is unique and lowercase | UNIQUE index + `CHECK (handle = lower(handle))` |
-| One email address belongs to one account | UNIQUE on `account_emails.email` |
-| An account has at most one primary email | Partial unique on `(account_id) WHERE is_primary` |
-| An org has exactly one owner | Partial unique on `(org_id) WHERE role = 'owner'` |
-| A product version number is used once per product | UNIQUE `(product_id, version)` |
-| One channel has one latest version | Partial unique on `(product_id, channel) WHERE is_latest` |
-| **A version carries at most one jar** | `product_files.version_id` is the primary key |
-| A plugin appears once per server | PK `(server_id, plugin_id)` |
-| A server key is unique | UNIQUE on `minecraft_servers.server_key` |
+| A handle, a slug and an email address are used once | Unique columns |
+| An account has at most one primary address | Unique index over the primary ones |
+| An organization has at most one owner | Unique index over the owners |
+| A version number is used once in a product | Unique `(product_id, version)` |
+| A channel has at most one latest version | Unique index over the latest ones |
+| A version has at most one jar | `product_files.version_id` is the key |
+| A plugin is once on a server | Key `(server_id, plugin_id)` |
 
-Two rules cannot be constraints and are therefore application-layer, and each is noted where
-it applies: a product's owner must be an account of type `org`, and an org member must be an
-account of type `user`. No portable `CHECK` can follow a foreign key to test the referenced
-row's column.
+MySQL and MariaDB have no index over a part of the rows. There a generated column holds a value for the rows that count
+and null for the others.
 
-## Portability
+**MySQL 8 ignores a reference that is written beside a column.** On MySQL such rows are not deleted with the row they
+belong to. SQLite, PostgreSQL and MariaDB do it. References over two columns, such as those to `universe_accounts`, work
+on all four.
 
-| Concern | How it is kept portable |
+## Migrations
+
+`src/db/migrations/` has one file for each step, and the server applies the missing ones at start, in order.
+
+| Step | What it adds |
 |---|---|
-| Identifiers | ULIDs generated in the application, not by the database |
-| Case-insensitive uniqueness | An explicit `CHECK`, not a collation |
-| Semantic version ordering | `version_norm`, not a database function |
-| Arrays (`api_tokens.scopes`) | `text[]` on PostgreSQL, JSON elsewhere, one accessor either way |
-| `inet` | `inet` on PostgreSQL, `varchar(45)` elsewhere |
-| Partial unique indexes | Native on PostgreSQL and SQLite; a generated null-able column on MySQL and MariaDB, which ignore rows with a null in a unique index |
+| `001`, `002` | Everything of `/api/v1`, and the news |
+| `003` to `009` | MCIdentity, MCEconomy, MCAgents, MCMembership, MCAgentsChat, MCPackage, MCLog, the brain and MCStory |
+| `010` to `016` | MCMultiverse and MCRealm, and the issued keys |
+| `017` | Long text for equipped skills |
+| `018` | MCPass |
+| `019` | MCBackpack |
+| `020` | MCAchievement |
+| `021` | 50 characters for `account_type` of MCEconomy and MCAgents |
+| `022` | Long text on MySQL and MariaDB for news, product descriptions, changelogs, stories, market items, conversations, chat sessions, the log, the knowledge pages and their vectors |
 
-**MongoDB is not covered by any of this.** It has no foreign keys, no partial unique indexes
-and no transactions across the shapes used above, so the constraints that carry the rules
-here would all become application code. It is deferred to a separate adapter behind the same
-repository interfaces rather than pretended to be one more dialect.
+The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
+names come from the TypeScript server, whose databases go on without a change.

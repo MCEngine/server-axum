@@ -4,7 +4,8 @@ description: Why the persistence layer uses Kysely and hand-written migrations i
 tags:
   - agents/decision
 date: 2026-09-11
-status: accepted
+status: superseded
+superseded-by: "[[0010-own-layer-over-sqlx]]"
 ---
 
 # Kysely instead of Prisma

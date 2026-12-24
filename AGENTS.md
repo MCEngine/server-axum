@@ -1,9 +1,9 @@
 ---
 name: Agent Entry File
-description: Entry point for AI agents working in the server-expressjs repository. Summarizes the repository and links to detailed docs, skills, current state, and history.
+description: Entry point for AI agents working in the server-axum repository. Summarizes the repository and links to detailed docs, skills, current state, and history.
 tags:
   - agents/entry
-updated: 2026-12-05
+updated: 2026-12-24
 ---
 
 # Agent Entry File
@@ -11,30 +11,32 @@ updated: 2026-12-05
 > [!info] Audience
 > This file and everything under `.agents/` are written for AI agents working in this repository. Human-facing documentation lives in `README.md` and `wiki/`.
 
-`MCEngine/server-expressjs`, published as `@mcengine/server-expressjs`, is the central Express server behind MCPluginManager. It holds accounts and organizations, the artifact catalogue that organizations publish plugin and mod jars to, the scoped tokens a Minecraft server downloads with, and the fleet control plane. It also serves central storage for the MCEngine-family Minecraft plugins.
+`MCEngine/server-axum` is the central axum server behind MCPluginManager. It holds accounts and organizations, the artifact catalogue that organizations publish plugin and mod jars to, the scoped tokens a Minecraft server downloads with, and the fleet control plane. It also serves central storage for the MCEngine-family Minecraft plugins.
 
 ## Tech Stack
 
-- Node 22 or later, ES modules, Express 5, TypeScript 5.8 in strict mode, from `package.json`
-- Kysely over SQLite, PostgreSQL, MySQL and MariaDB; Zod for the environment schema
-- `@noble/post-quantum` for the ML-DSA-65 signatures of issued central API keys
-- Vitest with Supertest; Docker image on `node:22-bookworm-slim`
+- Rust edition 2024, axum on Tokio, one binary `server-axum`, from `Cargo.toml`
+- sqlx with a thin layer of its own over SQLite, PostgreSQL, MySQL and MariaDB
+- `fips204` for the ML-DSA-65 signatures of issued central API keys
+- `cargo test` with an in-process server; Docker image on `debian:trixie-slim`
+- Newest stable dependencies, checked with `cargo audit`: [Repository Map](.agents/architecture/repository-map.md)
 
 ## Repository Map
 
 | Path | Purpose |
 |------|---------|
-| `src/app.ts`, `src/index.ts`, `src/config.ts` | App factory, entry point, the only environment reader |
+| `src/app.rs`, `src/main.rs`, `src/config.rs` | App factory, entry point, the only environment reader |
 | `src/modules/` | `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`, `central` |
-| `src/db/` | Kysely schema, dialects, migrations |
+| `src/http/` | Request pipeline, extractors, validation |
+| `src/db/` | Statements, providers, migrations |
 | `src/storage/` | Artifact storage drivers |
-| `test/` | Vitest suites and helpers |
+| `tests/server/` | Tests of the whole server and their helpers |
 | `skills/` | Published skills for users of the server, one job per file |
 | `wiki/` | Human docs and changelogs (`wiki/logs/`) |
 
 ## Key Boundaries
 
-- `createApp()` never listens, and only `src/config.ts` reads the environment: [Application Structure](.agents/architecture/app-structure.md).
+- `app()` never listens, and only `src/config.rs` reads the environment: [Application Structure](.agents/architecture/app-structure.md).
 - Only `src/db/` knows which SQL provider runs: [Persistence Rules](.agents/database/persistence-rules.md).
 - The HTTP API is a contract for its clients: [API Contract Rules](.agents/api/api-contract-rules.md).
 - Never build a filesystem path from user input: [Security Invariants](.agents/security/security-invariants.md).
@@ -48,6 +50,7 @@ updated: 2026-12-05
 
 - [Repository Map](.agents/architecture/repository-map.md): layout, stack, absent features
 - [Application Structure](.agents/architecture/app-structure.md): composition, layering, errors
+- [Module Conventions](.agents/architecture/module-conventions.md): how a feature module is written
 - [API Contract Rules](.agents/api/api-contract-rules.md): contract and docs that move
 - [Persistence Rules](.agents/database/persistence-rules.md): schema, migrations, providers
 - [Security Invariants](.agents/security/security-invariants.md): rules never to relax
@@ -59,7 +62,7 @@ updated: 2026-12-05
 
 For changing this repository:
 
-- [Run the Checks](.agents/skills/run-the-checks/SKILL.md): typecheck and test
+- [Run the Checks](.agents/skills/run-the-checks/SKILL.md): format, lint, test, audit
 - [Add an API Module](.agents/skills/add-api-module/SKILL.md): new `/api/v1` module
 - [Add a Central Plugin Family](.agents/skills/add-central-plugin-family/SKILL.md): central routes for a plugin
 - [Add a Database Migration](.agents/skills/add-migration/SKILL.md): schema change
@@ -68,11 +71,11 @@ For changing this repository:
 
 For using the server (published, public contract only):
 
-- [server-expressjs-run-server](skills/server-expressjs-run-server/SKILL.md): start and configure it
-- [server-expressjs-call-central-api](skills/server-expressjs-call-central-api/SKILL.md): call the central plugin routes
-- [server-expressjs-manage-central-keys](skills/server-expressjs-manage-central-keys/SKILL.md): issue and revoke central keys
-- [server-expressjs-publish-artifact](skills/server-expressjs-publish-artifact/SKILL.md): upload a jar
-- [server-expressjs-download-artifact](skills/server-expressjs-download-artifact/SKILL.md): download and verify a jar
+- [server-axum-run-server](skills/server-axum-run-server/SKILL.md): start and configure it
+- [server-axum-call-central-api](skills/server-axum-call-central-api/SKILL.md): call the central plugin routes
+- [server-axum-manage-central-keys](skills/server-axum-manage-central-keys/SKILL.md): issue and revoke central keys
+- [server-axum-publish-artifact](skills/server-axum-publish-artifact/SKILL.md): upload a jar
+- [server-axum-download-artifact](skills/server-axum-download-artifact/SKILL.md): download and verify a jar
 
 ## State and History
 

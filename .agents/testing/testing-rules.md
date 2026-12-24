@@ -1,6 +1,6 @@
 ---
 name: Testing Rules
-description: How the Vitest suites of server-expressjs build apps, configs and databases, what verify means, and the guards that run inside npm run check.
+description: How the tests of server-axum start a server and a database, how they run on all four providers, and which guards run with them.
 tags:
   - agents/domain
   - area/testing
@@ -9,31 +9,23 @@ related:
   - "[[0005-gitignore-anchoring]]"
   - "[[0006-writable-paths]]"
 source-paths:
-  - test/
-  - vitest.config.ts
-updated: 2026-12-05
+  - tests/server/
+updated: 2026-12-24
 ---
 
 # Testing Rules
 
-`npm run check` is the definition of verified: `tsc --noEmit`, then the full Vitest suite. A task is verified only when both halves pass.
+A task is verified when formatting, clippy and every test pass with the three database addresses set: [Run the Checks](../skills/run-the-checks/SKILL.md).
 
-Suites are `test/**/*.test.ts`, run by Vitest with Supertest.
+* **Pure logic is tested beside the code**, in `mod tests` of its file.
+* **Everything with a route or a table is tested in `tests/server/`**, one file per module, through `TestServer` in `support/server.rs`. It calls the router in its own process, so nothing needs a free port.
+* **`every_database!` runs a test on each provider.** SQLite is always there. PostgreSQL, MySQL and MariaDB run when `TEST_POSTGRES_URL`, `TEST_MYSQL_URL` and `TEST_MARIADB_URL` name a server that may create databases, and pass without doing anything when not. Each test has its own database, which is dropped after it.
+* **No test changes the environment.** A configuration is made from a literal list.
+* **The clock stands still** until a test moves it.
+* **A schema rule has a case in `tests/server/constraints.rs`.**
+* **A security fix ships with a test that fails without it.**
 
-* **Build an app per suite and drive it in-process.** `createApp()` never listens, so nothing
-  shares state between files and nothing needs a free port. Helpers are in `test/helpers.ts`.
-* **A test never mutates `process.env`.** `test/helpers.ts` builds a config from a literal.
-  The environment is shared state and leaks between suite files.
-* **The test database is a real file, not `:memory:`.** WAL and foreign-key enforcement are
-  what production uses, and an in-memory database differs on both.
-* **A schema rule gets a case in `test/db-constraints.test.ts`.**
-* **A security fix ships with a regression test that fails against the old code.**
+## Guards
 
-## Guards inside `npm run check`
-
-* Nothing under `src/` may be git-ignored (`test/repository.test.ts`). See [[0005-gitignore-anchoring]].
-* Every path the image's runtime stage defaults to must be absolute and under its declared
-  `VOLUME` (`test/image.test.ts`). See
-  [[0006-writable-paths]].
-* Every directory the configuration requires is checked for writability before the first
-  connection (`test/writable.test.ts`).
+* Nothing under `src/` or `tests/` may be git-ignored, and every path the image writes to is on its volume: `tests/server/repository.rs`. See [[0005-gitignore-anchoring]] and [[0006-writable-paths]].
+* Another implementation has to agree with this one: signatures, passwords, tokens and `ETag`s are checked against values that Node made.
