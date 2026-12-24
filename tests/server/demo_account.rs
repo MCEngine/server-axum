@@ -4,7 +4,7 @@ use serde_json::json;
 use server_axum::modules::auth::{AuthService, Device, seed_demo_account};
 use server_axum::util::logger::LogLevel;
 
-use crate::support::server::TestServer;
+use crate::support::server::{PASSWORD, TestServer};
 
 const DEMO: &[(&str, &str)] = &[
     ("DEMO_ACCOUNT_ENABLED", "true"),
@@ -40,6 +40,21 @@ async fn creates_an_account_once_and_warns_every_time() {
         server.get("/api/v1/meta").expect(200).await,
         json!({ "demo_account": { "email": "demo@example.test", "password": "a-demo-password" } })
     );
+}
+
+#[tokio::test]
+async fn signs_in_like_any_account_and_changes_nothing_for_others() {
+    let server = TestServer::with(DEMO).await;
+    seed_demo_account(&server.state).await;
+    let demo = json!({ "email": "demo@example.test", "password": "a-demo-password" });
+    let session = server.post("/api/v1/auth/login").json(demo).expect(200).await;
+    let me = server.get("/api/v1/me").bearer(session["access_token"].as_str().unwrap()).expect(200).await;
+    assert_eq!(me["handle"], "demo");
+
+    let alice = json!({ "handle": "alice", "displayName": "A", "email": "a@example.com", "password": PASSWORD });
+    server.post("/api/v1/auth/register").json(alice).expect(201).await;
+    let login = json!({ "email": "a@example.com", "password": PASSWORD });
+    server.post("/api/v1/auth/login").json(login).expect(200).await;
 }
 
 #[tokio::test]
