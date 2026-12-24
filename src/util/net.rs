@@ -1,16 +1,21 @@
 //! Outgoing requests on a caller's behalf, and the check that keeps them from
 //! reaching anything private.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
 use futures_util::{StreamExt, TryStreamExt};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::header::LOCATION;
+use reqwest::redirect::Policy;
 use url::{Host, Url};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+/// What a browser and Node allow.
+const MAX_REDIRECTS: usize = 20;
 
 /// Whether an address must never be fetched: loopback, private networks,
 /// link-local (with the cloud metadata address) and the reserved blocks.
@@ -47,9 +52,18 @@ fn is_private_v6(address: Ipv6Addr) -> bool {
 #[derive(Debug, PartialEq, Eq)]
 pub struct UnsafeUrl(pub &'static str);
 
+/// Why nothing came back from a fetch; both reasons are safe to show the caller.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FetchError {
+    Unsafe(UnsafeUrl),
+    Unreachable(String),
+}
+
 /// What came back from a fetch.
 pub struct Fetched {
     pub status: u16,
+    /// Where a redirect points, as the source wrote it.
+    pub location: Option<String>,
     /// The declared length, which the source may lie about.
     pub content_length: Option<u64>,
     pub body: BoxStream<'static, std::io::Result<Bytes>>,
@@ -60,8 +74,24 @@ pub struct Fetched {
 pub trait Internet: Send + Sync {
     async fn resolve(&self, host: &str) -> std::io::Result<Vec<IpAddr>>;
 
-    /// Fetches a URL; the error is a reason to show the caller.
+    /// Fetches a URL without following a redirect; the error is a reason to show the caller.
     async fn get(&self, url: &Url) -> Result<Fetched, String>;
+}
+
+/// The addresses of a name for a new connection. The name was checked before, but it may
+/// answer something else by now, so the addresses that are connected to are checked too.
+struct PublicDns;
+
+impl Resolve for PublicDns {
+    fn resolve(&self, name: Name) -> Resolving {
+        Box::pin(async move {
+            let addresses: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if addresses.iter().any(|address| is_private_address(address.ip())) {
+                return Err("the host resolves to an address that is not publicly routable".into());
+            }
+            Ok(Box::new(addresses.into_iter()) as Addrs)
+        })
+    }
 }
 
 /// The real network.
@@ -69,7 +99,15 @@ pub struct SystemInternet(reqwest::Client);
 
 impl SystemInternet {
     pub fn new() -> reqwest::Result<Self> {
-        Ok(Self(reqwest::Client::builder().timeout(FETCH_TIMEOUT).build()?))
+        let client = reqwest::Client::builder()
+            // GitHub refuses a request without one.
+            .user_agent("server-axum")
+            .timeout(FETCH_TIMEOUT)
+            .redirect(Policy::none())
+            .dns_resolver(PublicDns)
+            // A proxy would look the name up itself.
+            .no_proxy();
+        Ok(Self(client.build()?))
     }
 }
 
@@ -83,19 +121,39 @@ impl Internet for SystemInternet {
         let response = self.0.get(url.clone()).send().await.map_err(|error| error.to_string())?;
         Ok(Fetched {
             status: response.status().as_u16(),
+            location: response.headers().get(LOCATION).and_then(|value| value.to_str().ok()).map(str::to_owned),
             content_length: response.content_length(),
             body: response.bytes_stream().map_err(std::io::Error::other).boxed(),
         })
     }
 }
 
+/// Fetches a URL a caller chose, and follows its redirects. Every address on the way is
+/// checked like the first: a public host may answer with a redirect to a private one.
+pub async fn fetch_public(raw_url: &str, internet: &dyn Internet) -> Result<Fetched, FetchError> {
+    let timed_out = || FetchError::Unreachable("This operation was aborted".into());
+    tokio::time::timeout(FETCH_TIMEOUT, follow(raw_url, internet)).await.unwrap_or_else(|_| Err(timed_out()))
+}
+
+async fn follow(raw_url: &str, internet: &dyn Internet) -> Result<Fetched, FetchError> {
+    let mut next = raw_url.to_owned();
+    for _ in 0..=MAX_REDIRECTS {
+        let url = assert_fetchable(&next, internet).await.map_err(FetchError::Unsafe)?;
+        let fetched = internet.get(&url).await.map_err(FetchError::Unreachable)?;
+        match &fetched.location {
+            Some(location) if matches!(fetched.status, 301 | 302 | 303 | 307 | 308) => {
+                next = url.join(location).map_err(|error| FetchError::Unreachable(error.to_string()))?.into();
+            }
+            _ => return Ok(fetched),
+        }
+    }
+    Err(FetchError::Unreachable("redirect count exceeded".into()))
+}
+
 /// Checks that a URL is safe for this server to fetch: HTTPS, no credentials, and a
 /// host whose every address is public, because which one a later connection picks is
 /// not something this check controls.
-///
-/// This narrows DNS rebinding rather than closing it: the connection resolves the
-/// name again. `wiki/security/external-fetch.md` lists that as open.
-pub async fn assert_fetchable(raw_url: &str, internet: &dyn Internet) -> Result<Url, UnsafeUrl> {
+async fn assert_fetchable(raw_url: &str, internet: &dyn Internet) -> Result<Url, UnsafeUrl> {
     let url = Url::parse(raw_url).map_err(|_| UnsafeUrl("That is not a valid URL."))?;
     if url.scheme() != "https" {
         return Err(UnsafeUrl("Only https URLs can be fetched."));
@@ -136,6 +194,7 @@ async fn assert_public_name(host: &str, internet: &dyn Internet) -> Result<(), U
 mod tests {
     use super::*;
 
+    /// Names that answer these addresses. Every URL redirects to the path after `/to/`.
     struct Dns(&'static [&'static str]);
 
     #[async_trait]
@@ -144,8 +203,10 @@ mod tests {
             Ok(self.0.iter().map(|address| address.parse().unwrap()).collect())
         }
 
-        async fn get(&self, _url: &Url) -> Result<Fetched, String> {
-            Err("no network in a unit test".into())
+        async fn get(&self, url: &Url) -> Result<Fetched, String> {
+            let location = url.path().strip_prefix("/to/").map(str::to_owned);
+            let status = if location.is_some() { 302 } else { 200 };
+            Ok(Fetched { status, location, content_length: None, body: futures_util::stream::empty().boxed() })
         }
     }
 
@@ -205,5 +266,26 @@ mod tests {
         for dns in [Dns(&["169.254.169.254"]), Dns(&["93.184.216.34", "10.0.0.1"]), Dns(&[])] {
             assert!(assert_fetchable("https://evil.example.com/a.jar", &dns).await.is_err());
         }
+    }
+    #[tokio::test]
+    async fn checks_every_redirect_like_the_first_address() {
+        for url in ["https://a.example/to//b.jar", "https://a.example/to/https://b.example/to//c.jar"] {
+            assert_eq!(fetch_public(url, &PUBLIC).await.expect(url).status, 200);
+        }
+        for url in [
+            "https://a.example/to/https://169.254.169.254/latest/meta-data/",
+            "https://a.example/to/http://b.example/b.jar",
+            "https://a.example/to/https://b.example/to/https://localhost/",
+        ] {
+            assert!(matches!(fetch_public(url, &PUBLIC).await, Err(FetchError::Unsafe(_))), "{url}");
+        }
+        // Points at itself.
+        let circle = fetch_public("https://a.example/to/", &PUBLIC).await.err();
+        assert_eq!(circle, Some(FetchError::Unreachable("redirect count exceeded".into())));
+    }
+
+    #[tokio::test]
+    async fn connects_to_no_private_address_whatever_was_checked_before() {
+        assert!(PublicDns.resolve("localhost".parse().unwrap()).await.is_err());
     }
 }

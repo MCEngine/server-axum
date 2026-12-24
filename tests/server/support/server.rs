@@ -288,12 +288,17 @@ impl Answer {
 #[derive(Default)]
 pub struct FakeInternet {
     pages: Mutex<HashMap<String, (u16, Bytes)>>,
+    redirects: Mutex<HashMap<String, String>>,
     hosts: Mutex<HashMap<String, Vec<IpAddr>>>,
 }
 
 impl FakeInternet {
     pub fn serve(&self, url: &str, status: u16, body: impl Into<Bytes>) {
         self.pages.lock().unwrap().insert(url.to_owned(), (status, body.into()));
+    }
+
+    pub fn redirect(&self, url: &str, location: &str) {
+        self.redirects.lock().unwrap().insert(url.to_owned(), location.to_owned());
     }
 
     pub fn resolve_to(&self, host: &str, addresses: &[&str]) {
@@ -310,9 +315,13 @@ impl Internet for FakeInternet {
     }
 
     async fn get(&self, url: &Url) -> Result<Fetched, String> {
-        let (status, body) = self.pages.lock().unwrap().get(url.as_str()).cloned().ok_or("connection refused")?;
+        let location = self.redirects.lock().unwrap().get(url.as_str()).cloned();
+        let page = self.pages.lock().unwrap().get(url.as_str()).cloned();
+        let redirect = location.as_ref().map(|_| (302, Bytes::new()));
+        let (status, body) = redirect.or(page).ok_or("connection refused")?;
         Ok(Fetched {
             status,
+            location,
             content_length: Some(body.len() as u64),
             body: stream::once(async move { Ok(body) }).boxed(),
         })
