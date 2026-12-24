@@ -1,9 +1,7 @@
-//! MCStory: the routes under `/api/mcstory`.
+//! The archive of MCStory: the lore its agent writes and the achievements it awards. Both
+//! belong to an account.
 
-use axum::Router;
+mod repository;
+mod routes;
 
-use crate::state::AppState;
-
-pub fn routes() -> Router<AppState> {
-    Router::new()
-}
+pub use routes::routes;
