@@ -1,6 +1,8 @@
 //! JavaScript rules the HTTP contract and the environment still follow, because
 //! clients and deployments were written against a server that applied them.
 
+use serde_json::Value;
+
 /// What `String.prototype.trim` removes: `trim` in Rust keeps a byte order mark
 /// and removes U+0085, JavaScript does the opposite.
 pub fn trim(text: &str) -> &str {
@@ -33,11 +35,24 @@ pub fn number(text: &str) -> f64 {
 }
 
 /// A float as `JSON.stringify` writes it: without a fraction when it has none.
-pub fn json_number(value: f64) -> serde_json::Value {
+pub fn json_number(value: f64) -> Value {
     if value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0 {
         (value as i64).into()
     } else {
         value.into()
+    }
+}
+
+/// Reads `64.0` as `64` throughout a value, because JavaScript has one kind of number.
+pub fn whole_numbers(value: Value) -> Value {
+    match value {
+        Value::Number(number) => match number.as_f64() {
+            Some(float) if number.is_f64() => json_number(float),
+            _ => Value::Number(number),
+        },
+        Value::Array(list) => list.into_iter().map(whole_numbers).collect(),
+        Value::Object(map) => map.into_iter().map(|(key, value)| (key, whole_numbers(value))).collect(),
+        other => other,
     }
 }
 
@@ -65,5 +80,7 @@ mod tests {
     fn writes_a_whole_float_without_a_fraction() {
         assert_eq!(json_number(64.0).to_string(), "64");
         assert_eq!(json_number(64.5).to_string(), "64.5");
+        let value = serde_json::from_str(r#"{"a":[1.0,2.5,9007199254740993]}"#).unwrap();
+        assert_eq!(whole_numbers(value).to_string(), r#"{"a":[1,2.5,9007199254740993]}"#);
     }
 }
