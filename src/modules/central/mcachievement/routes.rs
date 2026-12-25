@@ -17,7 +17,7 @@ use crate::state::AppState;
 use crate::util::clock::Timestamp;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/accounts/{account_type}/{account_uuid}/progress", get(read).put(replace))
+    Router::new().route("/accounts/{account_type}/{account_uuid}/progress", get(read).put(merge))
 }
 
 async fn read(State(app): State<AppState>, owner: AccountKey) -> Result<Json<Value>> {
@@ -25,7 +25,8 @@ async fn read(State(app): State<AppState>, owner: AccountKey) -> Result<Json<Val
     Ok(Json(json!({ "progress": progress })))
 }
 
-async fn replace(State(app): State<AppState>, owner: AccountKey, body: JsonBody) -> Result<StatusCode> {
+/// Merges what a server sends into what is stored, so it may send only what changed.
+async fn merge(State(app): State<AppState>, owner: AccountKey, body: JsonBody) -> Result<StatusCode> {
     let mut fields = body.fields();
     let list = fields.field("progress").list();
     let records = list.each(|item| item.object(record).map(None, Some).required()).required();
@@ -34,11 +35,11 @@ async fn replace(State(app): State<AppState>, owner: AccountKey, body: JsonBody)
         fields.issue("progress", "An achievement is there twice.");
     }
     fields.finish()?;
-    let records: Vec<_> = records.into_iter().flatten().collect();
+    let records = records.into_iter().flatten().collect();
 
     let (tx, at) = (app.db.begin().await?, app.now());
     ensure_account(&tx, &owner, at).await?;
-    repository::replace(&tx, &owner, &records, at).await?;
+    repository::merge(&tx, &owner, records, at).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

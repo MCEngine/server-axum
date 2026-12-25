@@ -44,7 +44,7 @@ mod tests {
     #[test]
     fn names_the_unknown_action_as_javascript_wrote_it() {
         let message = |value: Value| {
-            let body = JsonBody { value: Some(value), ..JsonBody::default() };
+            let body = JsonBody { value: Some(value) };
             unknown(&body, &["a"]).to_string()
         };
         assert_eq!(unknown(&JsonBody::default(), &["a"]).to_string(), "Unknown action: undefined.");

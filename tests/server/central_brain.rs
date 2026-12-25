@@ -158,6 +158,45 @@ async fn answers_directly_when_the_model_needs_no_tool() {
 }
 
 #[tokio::test]
+async fn reads_the_log_only_when_asked_to_and_with_the_scope_of_the_log() {
+    let search = || calls_tool("c", "search_knowledge", r#"{"query":"Alex"}"#);
+    let done = || says(json!({ "content": "Done." }));
+    let answers = [search(), done(), search(), done(), search(), done(), search(), done()];
+    let (server, script) = on_sqlite(answers).await;
+    let entry = json!({ "contents": "Alex said a secret" });
+    server.post("/api/mclog/logs").with_master_key().json(entry).expect(201).await;
+    let embedding = json!({ "model_name": "openai/text-embedding-3-small", "embedding": [0, 1] });
+    server.put("/api/mclog/logs/1/embeddings").with_master_key().json(embedding).expect(204).await;
+    let chat = server.issue_central_key("chat", &["mcagents"]).await;
+    let both = server.issue_central_key("both", &["mcagents", "mclog"]).await;
+    let ask = |include_logs: Value| {
+        let question = json!({ "question": "What did Alex say?", "token": "sk", "include_logs": include_logs });
+        server.post("/api/mcagents/ask_global").json(question)
+    };
+    ask(json!(true)).signed_by(&chat).expect(200).await;
+    ask(json!(null)).signed_by(&both).expect(400).await;
+    ask(json!(false)).signed_by(&both).expect(200).await;
+    let answer = ask(json!(true)).signed_by(&both).expect(200).await;
+    assert_eq!(answer["sources"].as_array().unwrap().len(), 1);
+    ask(json!(true)).with_master_key().expect(200).await;
+    let reads: Vec<_> = script.chats().iter().map(|chat| chat.body.to_string().contains("a secret")).collect();
+    assert_eq!(reads, [false, false, false, false, false, true, false, true]);
+}
+
+#[tokio::test]
+async fn runs_no_more_than_four_tools_in_a_round() {
+    let function = json!({ "name": "search_knowledge", "arguments": r#"{"query":"q"}"# });
+    let calls: Vec<_> =
+        (0..50).map(|n| json!({ "id": n.to_string(), "type": "function", "function": function })).collect();
+    let (server, script) =
+        on_sqlite([says(json!({ "content": null, "tool_calls": calls })), says(json!({ "content": "Done." }))]).await;
+    ask(&server, json!({ "question": "q", "token": "sk" })).await;
+    assert_eq!(script.calls("/api/v1/embeddings").len(), 4);
+    let asked = script.chats()[1].body["messages"].as_array().unwrap().len();
+    assert_eq!(asked, 2 + 1 + 4);
+}
+
+#[tokio::test]
 async fn searches_the_web_through_the_model_and_cites_what_it_found() {
     let cited =
         json!({ "type": "url_citation", "url_citation": { "url": "https://minecraft.net/x", "title": "Minecraft" } });

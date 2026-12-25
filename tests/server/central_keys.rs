@@ -12,7 +12,7 @@ use crate::support::server::TestServer;
 const REALM: &str = "/api/mcrealm/unknown";
 
 #[tokio::test]
-async fn guards_every_family_and_leaves_them_out_without_a_master_key() {
+async fn guards_every_family_and_needs_no_master_key() {
     let families = [
         "/v1",
         "/api/economy",
@@ -36,7 +36,20 @@ async fn guards_every_family_and_leaves_them_out_without_a_master_key() {
         server.get(&path).with_master_key().expect_error(404, "route_not_found").await;
     }
     let server = TestServer::with(&[("MCCENTRAL_SERVER_API_KEY", "")]).await;
-    server.get(REALM).with_master_key().expect_error(404, "route_not_found").await;
+    server.get(REALM).with_master_key().expect_error(401, "invalid_server_token").await;
+    let key = server.issue_central_key("lobby-1", &["mcrealm"]).await;
+    server.get(REALM).signed_by(&key).expect_error(404, "route_not_found").await;
+}
+
+#[tokio::test]
+async fn reads_a_body_only_for_a_key_in_force() {
+    let server = TestServer::with(&[]).await;
+    let broken = || server.post("/api/mclog/logs").bytes("application/json", "{\"unterminated\":");
+    broken().expect_error(401, "invalid_server_token").await;
+    let key = server.issue_central_key("lobby-1", &["mclog"]).await;
+    broken().signed_by(&key).expect_error(400, "malformed_json").await;
+    server.service::<ApiKeyService>().revoke("lobby-1").await.unwrap();
+    broken().signed_by(&key).expect_error(401, "invalid_server_token").await;
 }
 
 every_database! {
@@ -103,16 +116,51 @@ async fn checks_the_signature_against_the_declared_hash_of_an_upload() {
 }
 
 #[tokio::test]
-async fn limits_each_caller_per_minute() {
+async fn limits_the_costly_routes_of_each_key_and_no_save() {
     let server = TestServer::with(&[("MCCENTRAL_RATE_LIMIT_PER_MINUTE", "2")]).await;
-    for _ in 0..2 {
-        server.get(REALM).with_master_key().expect(404).await;
+    let ask = "/api/mcagents/ask_global";
+    for path in [ask, "/api/mclog/logs/search"] {
+        server.post(path).with_master_key().expect(400).await;
     }
-    let limited = server.get(REALM).with_master_key().send().await;
+    // A slash at the end is the same route.
+    let limited = server.post("/api/mcagents/ask_global/").with_master_key().send().await;
     assert_eq!(limited.status.as_u16(), 429);
     assert_eq!(limited.header("retry-after"), Some("60"));
     let key = server.issue_central_key("lobby-1", &["*"]).await;
-    server.get(REALM).signed_by(&key).expect(404).await;
+    server.post(ask).signed_by(&key).expect(400).await;
+    for _ in 0..5 {
+        server.get(REALM).with_master_key().expect(404).await;
+    }
+}
+
+#[tokio::test]
+async fn limits_wrong_keys_and_leaves_right_ones_alone() {
+    let server = TestServer::with(&[]).await;
+    let guess = || server.get(REALM).bearer("a-wrong-key");
+    for _ in 0..30 {
+        guess().expect(401).await;
+    }
+    guess().expect_error(429, "rate_limited").await;
+    server.get(REALM).with_master_key().expect(404).await;
+
+    let (broken, good) =
+        (server.issue_central_key("broken", &["*"]).await, server.issue_central_key("good", &["*"]).await);
+    for _ in 0..31 {
+        let elsewhere = server.get("/elsewhere").signature(&broken);
+        server.get(REALM).header("authorization", &elsewhere).send().await;
+    }
+    server.get(REALM).signed_by(&broken).expect_error(429, "rate_limited").await;
+    server.get(REALM).signed_by(&good).expect(404).await;
+}
+
+#[tokio::test]
+async fn asks_for_a_new_signature_after_a_restart() {
+    let server = TestServer::with(&[]).await;
+    let key = server.issue_central_key("lobby-1", &["*"]).await;
+    server.clock.set(server.state.now().plus_seconds(-2));
+    let early = server.get(REALM).signature(&key);
+    let answer = server.get(REALM).header("authorization", &early).send().await;
+    assert_eq!((answer.status.as_u16(), answer.header("retry-after")), (429, Some("2")));
 }
 
 #[tokio::test]

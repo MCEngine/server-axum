@@ -4,8 +4,12 @@
 //! surfacing at the first request that needs it. What each key means is documented in
 //! `wiki/environments/env.md`.
 
+use std::net::IpAddr;
 use std::path::PathBuf;
 
+use url::Url;
+
+use crate::util::ids::is_ulid;
 use crate::util::logger::LogLevel;
 use crate::util::{checks, js};
 
@@ -70,12 +74,17 @@ pub struct Config {
 
     pub storage_dir: PathBuf,
 
-    /// Lower-case handles that may write news. Empty means nobody.
+    /// How many proxies in front of the server append to `X-Forwarded-For`.
+    pub trusted_proxy_hops: usize,
+    pub registration_enabled: bool,
+
+    /// Ids of the accounts that may write news. Empty means nobody.
     pub news_authors: Vec<String>,
     pub demo_account: Option<DemoAccount>,
 
-    /// The master key of the central plugin routes, which are off without it.
+    /// The master key of the central plugin routes. Without it only issued keys open them.
     pub central_key: Option<String>,
+    /// Costly requests of one key: questions to the brain and searches.
     pub central_rate_limit_per_minute: u32,
     pub central_world_bundle_max_bytes: u64,
 
@@ -96,7 +105,7 @@ impl Config {
         let config = Self {
             environment: env.choice(
                 "NODE_ENV",
-                Environment::Development,
+                Environment::Production,
                 &[
                     ("development", Environment::Development),
                     ("test", Environment::Test),
@@ -130,10 +139,12 @@ impl Config {
             access_token_ttl_seconds: env.positive("ACCESS_TOKEN_TTL_SECONDS", 900),
             refresh_token_ttl_seconds: env.positive("REFRESH_TOKEN_TTL_SECONDS", 60 * 60 * 24 * 30),
             storage_dir: env.text("STORAGE_DIR", "./storage", 1, usize::MAX).into(),
-            news_authors: comma_list(&env.text("NEWS_AUTHORS", "", 0, usize::MAX)),
+            trusted_proxy_hops: env.integer("TRUSTED_PROXY_HOPS", 0, 0, 10) as usize,
+            registration_enabled: env.choice("REGISTRATION_ENABLED", true, &[("true", true), ("false", false)]),
+            news_authors: env.account_ids("NEWS_AUTHORS"),
             demo_account: env.demo_account(),
             central_key: env.central_key(),
-            central_rate_limit_per_minute: env.integer("MCCENTRAL_RATE_LIMIT_PER_MINUTE", 1200, 1, 1_000_000) as u32,
+            central_rate_limit_per_minute: env.integer("MCCENTRAL_RATE_LIMIT_PER_MINUTE", 60, 1, 1_000_000) as u32,
             central_world_bundle_max_bytes: env.integer("MCCENTRAL_WORLD_BUNDLE_MAX_MB", 1024, 1, 65_536) as u64
                 * 1024
                 * 1024,
@@ -159,13 +170,19 @@ impl Config {
         self.database_url.strip_prefix("file:").unwrap_or(&self.database_url)
     }
 
+    /// Whether the database is on another machine and its address does not say how much of
+    /// its certificate to check. The drivers then encrypt when they can and check nothing.
+    pub fn leaves_database_tls_open(&self) -> bool {
+        let Ok(url) = Url::parse(&self.database_url) else { return false };
+        let Some(host) = url.host_str() else { return false };
+        let address = host.trim_matches(['[', ']']).parse::<IpAddr>();
+        let is_here = host.is_empty() || host == "localhost" || address.is_ok_and(|address| address.is_loopback());
+        !is_here && !url.query_pairs().any(|(key, _)| key == "sslmode" || key == "ssl-mode")
+    }
+
     pub fn is_production(&self) -> bool {
         self.environment == Environment::Production
     }
-}
-
-fn comma_list(value: &str) -> Vec<String> {
-    value.split(',').map(|part| js::trim(part).to_lowercase()).filter(|part| !part.is_empty()).collect()
 }
 
 /// Reads keys and collects what is wrong with them. A bad key reads as its default, and
@@ -258,6 +275,15 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         value
     }
 
+    fn account_ids(&mut self, key: &str) -> Vec<String> {
+        let list = (self.lookup)(key).unwrap_or_default();
+        let ids: Vec<_> = list.split(',').map(js::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();
+        if let Some(wrong) = ids.iter().find(|id| !is_ulid(id)) {
+            self.problem(key, format!("'{wrong}' is no account id. Read the id at /api/v1/accounts/{{handle}}"));
+        }
+        ids
+    }
+
     fn demo_account(&mut self) -> Option<DemoAccount> {
         let enabled = self.choice("DEMO_ACCOUNT_ENABLED", false, &[("true", true), ("false", false)]);
         let account = DemoAccount {
@@ -278,7 +304,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         if key.is_empty() {
             return None;
         }
-        self.check_length("MCCENTRAL_SERVER_API_KEY", key, 16, usize::MAX);
+        self.check_length("MCCENTRAL_SERVER_API_KEY", key, 32, usize::MAX);
         Some(key.to_owned())
     }
 }
@@ -305,7 +331,7 @@ mod tests {
     #[test]
     fn applies_defaults_for_everything_optional() {
         let config = test_config(&[]);
-        assert_eq!(config.environment, Environment::Development);
+        assert_eq!(config.environment, Environment::Production);
         assert_eq!(config.port, 3000);
         assert_eq!(config.database_provider, DatabaseProvider::Sqlite);
         assert_eq!(config.sqlite_file(), "./dev.sqlite");
@@ -318,12 +344,12 @@ mod tests {
     fn reads_what_it_is_given() {
         let config = test_config(&[
             ("PORT", "8080"),
-            ("NEWS_AUTHORS", " Editor, ,second"),
+            ("NEWS_AUTHORS", " 01J8ZK3V7QYB2M4N6P8R0S1T2W, "),
             ("CENTRAL_EMBEDDING_MODEL", "OpenAI/X"),
             ("MCCENTRAL_WORLD_BUNDLE_MAX_MB", "2"),
         ]);
         assert_eq!(config.port, 8080);
-        assert_eq!(config.news_authors, ["editor", "second"]);
+        assert_eq!(config.news_authors, ["01J8ZK3V7QYB2M4N6P8R0S1T2W"]);
         assert_eq!(config.central_embedding_model, "openai/x");
         assert_eq!(config.central_world_bundle_max_bytes, 2 * 1024 * 1024);
     }
@@ -335,7 +361,8 @@ mod tests {
             ("PORT", "0", "Number must be greater than or equal to 1"),
             ("PORT", "80.5", "Expected integer, received float"),
             ("JWT_SECRET", "short", "String must contain at least 32 character(s)"),
-            ("MCCENTRAL_SERVER_API_KEY", "short", "String must contain at least 16 character(s)"),
+            ("MCCENTRAL_SERVER_API_KEY", "short", "String must contain at least 32 character(s)"),
+            ("NEWS_AUTHORS", "editor", "'editor' is no account id. Read the id at /api/v1/accounts/{handle}"),
             ("ACCESS_TOKEN_TTL_SECONDS", "0", "Number must be greater than 0"),
             ("PANEL_ORIGIN", "nowhere", "Invalid url"),
             ("DEMO_ACCOUNT_EMAIL", "nobody", "Invalid email"),
@@ -355,8 +382,23 @@ mod tests {
     fn counts_an_empty_central_key_as_unset() {
         assert_eq!(test_config(&[]).central_key, None);
         assert_eq!(test_config(&[("MCCENTRAL_SERVER_API_KEY", "   ")]).central_key, None);
-        let key = "x".repeat(16);
+        let key = "x".repeat(32);
         assert_eq!(test_config(&[("MCCENTRAL_SERVER_API_KEY", &key)]).central_key, Some(key));
+    }
+
+    #[test]
+    fn knows_a_remote_database_that_says_nothing_about_its_certificate() {
+        for (url, is_open) in [
+            ("file:./dev.sqlite", false),
+            ("postgres://u:p@localhost/db", false),
+            ("mysql://u:p@127.0.0.1:3306/db", false),
+            ("postgres://u:p@[::1]/db", false),
+            ("postgres://u:p@db.example.com/db", true),
+            ("mysql://u:p@10.0.0.2/db?ssl-mode=VERIFY_IDENTITY", false),
+            ("postgres://u:p@db.example.com/db?sslmode=verify-full", false),
+        ] {
+            assert_eq!(test_config(&[("DATABASE_URL", url)]).leaves_database_tls_open(), is_open, "{url}");
+        }
     }
 
     #[test]

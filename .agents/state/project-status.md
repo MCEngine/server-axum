@@ -3,29 +3,31 @@ name: Project Status
 description: Current state of the server-axum repository, including implemented capabilities, build and test health, and versions, as last verified.
 tags:
   - agents/state
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.0.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.1.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
 - `/api/v1`: `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`: complete, see [[repository-map]]
 - Central routes of every plugin family, with MCPass, MCBackpack and MCAchievement, and the brain: complete
-- Migrations 001 to 022 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
+- Migrations 001 to 030 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
 - Container image: written, never built, see [[container-image]]
 
 ## Build and Test Health
 
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
-| Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-24 |
-| Tests, four databases | `cargo test` | pass, 813 tests | 2026-12-24 |
+| Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-25 |
+| Tests, SQLite | `cargo test` | pass, 904 tests | 2026-12-26 |
+| Tests, PostgreSQL, MySQL, MariaDB | `cargo test` with `TEST_*` | pass | 2026-12-26 |
 | Audit | `cargo audit` | nothing reported | 2026-12-24 |
 
 ## Last Change
 
-- [[2026-12-24-rust-server|2026-12-24 Rust Server]]
+- [[2026-12-25-realm-universes|2026-12-25 Realm Universes]]
+- [[2026-12-25-account-security|2026-12-25 Account Security]]

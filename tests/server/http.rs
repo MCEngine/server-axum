@@ -17,16 +17,18 @@ async fn answers_an_unknown_route_as_documented() {
 #[tokio::test]
 async fn refuses_a_body_that_is_no_json_or_too_large() {
     let server = TestServer::with(&[]).await;
-    let broken = server.post("/api/v1/anything").bytes("application/json", "{\"unterminated\":");
+    let broken = server.post("/api/v1/auth/login").bytes("application/json", "{\"unterminated\":");
     broken.expect_error(400, "malformed_json").await;
 
-    let two_megabytes = format!("{{\"a\":\"{}\"}}", "x".repeat(2 * 1024 * 1024));
-    let send = |path: &str| server.post(path).with_master_key().bytes("application/json", two_megabytes.clone());
-    send("/api/v1/news").expect_error(413, "payload_too_large").await;
-    send("/api/mcstory/x").expect_error(413, "payload_too_large").await;
-    for family in ["mcrealm", "mcmultiverse", "mcpass", "mcbackpack", "mcagents-chat"] {
-        send(&format!("/api/{family}/unknown")).expect_error(404, "route_not_found").await;
-    }
+    let send = |path: &str, megabytes: usize| {
+        let body = format!("{{\"contents\":\"{}\"}}", "x".repeat(megabytes * 1024 * 1024));
+        server.post(path).with_master_key().bytes("application/json", body)
+    };
+    send("/api/v1/auth/login", 2).expect_error(413, "payload_too_large").await;
+    // A stranger is refused before the body is looked at.
+    send("/api/v1/news", 2).expect_error(401, "unauthorized").await;
+    send("/api/mclog/logs", 32).expect_error(400, "validation_failed").await;
+    send("/api/mclog/logs", 65).expect_error(413, "payload_too_large").await;
 }
 
 #[tokio::test]
@@ -60,7 +62,7 @@ async fn tells_a_dead_database_from_a_dead_process() {
     assert_eq!(server.get("/health").expect(200).await, json!({ "status": "ok" }));
     let ready = server.get("/health/ready").expect(503).await;
     assert_eq!(ready["status"], "not_ready");
-    assert_eq!(ready["checks"][0]["ok"], false);
+    assert_eq!(ready["checks"], json!([{ "name": "database", "ok": false }]));
 
     // An unexpected failure tells the caller nothing, and the log everything.
     let error = server.get("/api/v1/news").expect_error(500, "internal_error").await;

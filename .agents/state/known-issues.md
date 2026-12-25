@@ -3,7 +3,7 @@ name: Known Issues
 description: Known bugs, limitations, and technical debt currently present in the repository.
 tags:
   - agents/state
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Known Issues
@@ -26,23 +26,29 @@ updated: 2026-12-24
 - **Symptom:** artifacts written to disk are not shared between instances.
 - **Evidence:** [[repository-map]]
 
-## A wallet balance is written whole ^set-wallet
-
-- **Where:** `src/modules/central/economy/`
-- **Symptom:** two game servers that both read a balance and then set it can lose one change. A fix is a relative action and an MCEconomy that uses it.
-- **Evidence:** [[2026-12-24-rust-server]]
-
 ## Sources of Modrinth, Hangar and GitHub releases always fail ^sources
 
 - **Where:** `src/modules/source/`
-- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`. Mirrors are kept in memory and are gone after a restart.
+- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`.
 - **Evidence:** [[2026-12-24-rust-server]]
 
-## Sessions are not revoked when a refresh token is reused ^refresh-reuse
+## Email addresses are not proven ^unproven-email
 
-- **Where:** `src/modules/auth/`
-- **Symptom:** a rotated refresh token is refused, but its session stays. The refresh cookie always lasts 30 days, whatever the token lifetime is.
-- **Evidence:** [[2026-12-24-rust-server]]
+- **Where:** `src/modules/identity/`
+- **Symptom:** the server sends no mail. Somebody can register with the address of another person, who then cannot, and registering tells whether an address is taken. An added address reserves nothing, and 20 tries a minute and address slow a search down. A fix needs a way to send mail.
+- **Evidence:** [[2026-12-25-account-security]]
+
+## Members of an organization are added without being asked ^org-consent
+
+- **Where:** `src/modules/identity/`
+- **Symptom:** an admin can add any user. The user can leave again. A fix is an invitation that the panel shows.
+- **Evidence:** [[2026-12-25-account-security]]
+
+## Slow connections are not ended ^slow-connections
+
+- **Where:** `src/main.rs`, `src/http/multipart.rs`
+- **Symptom:** a JSON body has a time limit. The headers of a request, the number of connections and an upload of a signed-in user have none. `axum::serve` offers no setting for it, so the proxy does it.
+- **Evidence:** `wiki/environments/deployment.md`
 
 ## Unlisted products open to every read token ^unlisted
 
@@ -73,3 +79,9 @@ updated: 2026-12-24
 - **Where:** `src/modules/central/`
 - **Symptom:** the columns compare without case, so for example the achievements `First` and `first` share a row.
 - **Evidence:** [[2026-12-24-rust-server]]
+
+## A date at the edge of the calendar ends in 500 ^calendar-edge
+
+- **Where:** `src/util/clock.rs`
+- **Symptom:** a date such as `9999-12-31T23:59:59-23:59` passes the last year when it is moved to UTC. By its documentation the conversion panics then. Only that request fails, with 500 and not 400. It was found by reading and never run. `checked_to_offset` in `Timestamp::parse` would fix it.
+- **Evidence:** [[2026-12-25-security-audit]]

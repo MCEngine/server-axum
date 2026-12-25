@@ -11,6 +11,7 @@ use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody, Params, Query};
 use crate::modules::central::http::int_param;
 use crate::state::AppState;
+use crate::util::clock::Timestamp;
 use crate::util::js::json_number;
 
 pub fn routes() -> Router<AppState> {
@@ -18,6 +19,7 @@ pub fn routes() -> Router<AppState> {
         .route("/logs", get(newest).post(add))
         .route("/logs/count", get(count))
         .route("/logs/search", post(search))
+        .route("/logs/prune", post(prune))
         .route("/logs/{id}/embeddings", put(embed))
 }
 
@@ -52,12 +54,20 @@ async fn embed(State(app): State<AppState>, Params(id): Params<String>, body: Js
     let (model, embedding) = (model_name(&mut fields), embedding(&mut fields));
     fields.finish()?;
     let id = int_param("id", &id)?;
-    // No route deletes an entry, so it is still there for the write.
     if !repository::exists(&app.db, id).await? {
         return Err(Error::not_found("log_not_found", "No such log."));
     }
     repository::save_embedding(&app.db, id, &model, &embedding).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Deletes what is older than the caller keeps.
+async fn prune(State(app): State<AppState>, body: JsonBody) -> Result<Json<Value>> {
+    let mut fields = body.fields();
+    let before = fields.int("before").min(0);
+    let before = before.try_map(Timestamp::EPOCH, "Out of range.", Timestamp::from_millis).required();
+    fields.finish()?;
+    Ok(Json(json!({ "deleted": repository::prune(&app.db, before).await? })))
 }
 
 async fn search(State(app): State<AppState>, body: JsonBody) -> Result<Json<Value>> {

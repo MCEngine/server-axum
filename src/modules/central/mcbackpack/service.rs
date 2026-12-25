@@ -22,6 +22,10 @@ fn no_such_backpack() -> Error {
     Error::not_found("backpack_not_found", "No such backpack.")
 }
 
+fn lock_lost() -> Error {
+    Error::conflict("lock_lost", "This server does not hold the lock of this backpack.")
+}
+
 /// Fails when a change found no backpack.
 fn found(rows: u64) -> Result<()> {
     if rows == 0 { Err(no_such_backpack()) } else { Ok(()) }
@@ -87,8 +91,44 @@ impl BackpackService {
         Ok(repository::clear_password(&self.0.db, id, &hash, self.0.now()).await? > 0)
     }
 
-    pub async fn set_contents(&self, id: &str, contents: Option<&str>) -> Result<()> {
-        found(repository::set_contents(&self.0.db, id, contents, self.0.now()).await?)
+    /// Locks a backpack for a server and answers what is in it. Until the lock ends, only
+    /// that server stores contents.
+    pub async fn lock(&self, id: &str, server_id: &str, stale_seconds: i64) -> Result<BackpackRecord> {
+        let now = self.0.now();
+        let rows = repository::lock(&self.0.db, id, server_id, now.plus_seconds(-stale_seconds), now).await?;
+        // Read after the lock is there, so nobody changes the contents any more.
+        let backpack = self.find(id).await?;
+        if rows == 0 {
+            return Err(Error::conflict("backpack_locked", "Another server has this backpack open."));
+        }
+        Ok(backpack)
+    }
+
+    pub async fn renew_lock(&self, id: &str, server_id: &str) -> Result<BackpackRecord> {
+        let rows = repository::renew_lock(&self.0.db, id, server_id, self.0.now()).await?;
+        let backpack = self.find(id).await?;
+        if rows == 0 { Err(lock_lost()) } else { Ok(backpack) }
+    }
+
+    pub async fn unlock(&self, id: &str, server_id: &str) -> Result<()> {
+        Ok(repository::unlock(&self.0.db, id, server_id).await?)
+    }
+
+    /// Stores the contents of a server that holds the lock, and ends the lock with it when
+    /// `is_released`.
+    pub async fn set_contents(
+        &self,
+        id: &str,
+        contents: Option<&str>,
+        server_id: &str,
+        is_released: bool,
+    ) -> Result<()> {
+        let now = self.0.now();
+        if repository::set_contents(&self.0.db, id, contents, server_id, is_released, now).await? > 0 {
+            return Ok(());
+        }
+        self.find(id).await?;
+        Err(lock_lost())
     }
 
     pub async fn set_texture(&self, id: &str, texture: &str) -> Result<()> {

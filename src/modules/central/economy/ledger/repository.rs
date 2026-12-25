@@ -35,9 +35,35 @@ pub struct Wallet {
     updated_at: Timestamp,
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Owner {
     pub account_type: String,
     pub account_uuid: String,
+}
+
+/// A change of one balance, and the limits it has to keep afterwards.
+pub struct BalanceChange {
+    pub owner: Owner,
+    pub currency_id: i64,
+    /// What is added, or the new balance itself.
+    pub amount: i64,
+    pub is_set: bool,
+    pub minimum: i64,
+    pub maximum: i64,
+}
+
+impl BalanceChange {
+    /// The least and the most a wallet may hold now, for its new balance to keep the
+    /// limits. Nothing when no balance does. The sums never leave the range of a `bigint`.
+    fn balances_before(&self) -> Option<(i64, i64)> {
+        if self.is_set {
+            return (self.minimum..=self.maximum).contains(&self.amount).then_some((i64::MIN, i64::MAX));
+        }
+        let before = |limit: i64| i128::from(limit) - i128::from(self.amount);
+        let least = i64::try_from(before(self.minimum).max(i64::MIN.into())).ok()?;
+        let most = i64::try_from(before(self.maximum).min(i64::MAX.into())).ok()?;
+        Some((least, most))
+    }
 }
 
 pub struct LogEntry {
@@ -125,10 +151,30 @@ pub async fn open_wallet(db: &Db, owner: &Owner, currency_id: i64, at: Timestamp
     db.execute(wallet_row(owner, currency_id, 0, at).or_ignore(WALLET_KEY)).await.map(drop)
 }
 
-/// Writes a balance in one statement, whether the wallet exists or not.
-pub async fn write_wallet(db: &Db, owner: &Owner, currency_id: i64, amount: i64, at: Timestamp) -> Result<(), Error> {
-    let row = wallet_row(owner, currency_id, amount, at).or_update(WALLET_KEY, &["amount", "updated_at"]);
-    db.execute(row).await.map(drop)
+/// Changes a wallet that is there, unless its new balance would pass a limit. The check is
+/// the write, so two servers that change one wallet at once both count.
+pub async fn change_wallet(db: &Db, change: &BalanceChange, at: Timestamp) -> Result<bool, Error> {
+    let Some((least, most)) = change.balances_before() else { return Ok(false) };
+    let wallet = sql("account_type = ? and account_uuid = ? and currency_id = ? and amount >= ? and amount <= ?")
+        .bind(&change.owner.account_type)
+        .bind(&change.owner.account_uuid)
+        .bind(change.currency_id)
+        .bind(least)
+        .bind(most);
+    let amount = if change.is_set { sql("?") } else { sql("amount + ?") };
+    let row = update("mceconomy_wallets", wallet).set_to("amount", amount.bind(change.amount)).set("updated_at", at);
+    Ok(db.execute(row).await? > 0)
+}
+
+/// Remembers an operation, and answers false when it was already applied. Another request
+/// with the same id waits here until this transaction ends.
+pub async fn add_operation(tx: &Db, id: &str, at: Timestamp) -> Result<bool, Error> {
+    let row = insert("mceconomy_operations").set("operation_id", id).set("created_at", at);
+    tx.insert_if_new(row).await
+}
+
+pub async fn forget_operations(db: &Db, before: Timestamp) -> Result<(), Error> {
+    db.execute(sql("delete from mceconomy_operations where created_at < ?").bind(before)).await.map(drop)
 }
 
 fn wallet_row(owner: &Owner, currency_id: i64, amount: i64, at: Timestamp) -> crate::db::Insert {
@@ -153,4 +199,23 @@ pub async fn log(db: &Db, entry: LogEntry, at: Timestamp) -> Result<(), Error> {
         .set("reference_id", entry.reference_id)
         .set("created_at", at);
     db.execute(row).await.map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_hold_at_the_edge_of_a_long() {
+        let before = |amount, minimum, maximum, is_set| {
+            let owner = Owner { account_type: "player".to_owned(), account_uuid: String::new() };
+            BalanceChange { owner, currency_id: 1, amount, is_set, minimum, maximum }.balances_before()
+        };
+        assert_eq!(before(-5, 0, i64::MAX, false), Some((5, i64::MAX)));
+        assert_eq!(before(5, 0, 100, false), Some((-5, 95)));
+        assert_eq!(before(i64::MAX, 0, i64::MAX, false), Some((-i64::MAX, 0)));
+        assert_eq!(before(i64::MIN, 0, i64::MAX, false), None);
+        assert_eq!(before(7, 0, 10, true), Some((i64::MIN, i64::MAX)));
+        assert_eq!(before(-1, 0, 10, true), None);
+    }
 }

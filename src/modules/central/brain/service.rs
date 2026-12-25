@@ -35,6 +35,8 @@ pub struct Question {
     pub token: String,
     pub model: Option<String>,
     pub api_url: Option<String>,
+    /// Whether the log of MCLog, with the chat and the commands of players, is searched too.
+    pub include_logs: bool,
 }
 
 #[derive(Serialize)]
@@ -61,7 +63,7 @@ impl BrainService {
         loop {
             // The last round offers no tools, so the loop always ends in an answer.
             let is_last = steps >= config.central_agent_max_steps;
-            let help = if is_last { Help::Nothing } else { Help::Tools(tools::definitions()) };
+            let help = if is_last { Help::Nothing } else { Help::Tools(tools::definitions(asked.include_logs)) };
             let result = llm::chat(&api, &model, &messages, help).await?;
             total_tokens += result.total_tokens;
             if is_last || result.tool_calls.is_empty() {
@@ -70,7 +72,7 @@ impl BrainService {
             }
             messages.push(as_message(&result));
             for call in &result.tool_calls {
-                let findings = tools::run(&self.app, &api, &model, call).await?;
+                let findings = tools::run(&self.app, &api, &model, call, asked.include_logs).await?;
                 total_tokens += findings.tokens;
                 sources.extend(findings.sources);
                 messages.push(json!({ "role": "tool", "tool_call_id": call.id, "content": findings.text }));

@@ -160,6 +160,11 @@ every_database! {
         assert_eq!(server.get(&format!("{latest}?channel=beta")).expect(200).await["version"], "2.0.0-beta.1");
         let none = server.get(&format!("{latest}?channel=alpha")).expect_error(404, "version_not_found").await;
         assert_eq!(none["message"], "That product has no alpha version yet.");
+        // Without its latest version, a channel falls back to the one before.
+        server.delete(&format!("{product}/versions/1.10.0")).by(&publisher).expect(204).await;
+        assert_eq!(server.get(&latest).expect(200).await["version"], "1.9.0");
+        server.delete(&format!("{product}/versions/1.9.0")).by(&publisher).expect(204).await;
+        server.get(&latest).expect_error(404, "version_not_found").await;
         let wrong = server.get(&format!("{latest}?channel=x")).expect_error(400, "validation_failed").await;
         let message = "Invalid enum value. Expected 'release' | 'beta' | 'alpha', received 'x'";
         assert_eq!(wrong["details"]["issues"], json!([{ "path": "", "message": message }]));
@@ -290,6 +295,9 @@ every_database! {
         server.get(&download).expect_error(404, "product_not_found").await;
         let writer = token(&server, &publisher, &["artifact:write"]).await;
         server.get(&download).bearer(&writer).expect_error(403, "missing_scope").await;
+        for path in ["", "/versions", "/versions/1.0.0"] {
+            server.get(&format!("{product}{path}")).bearer(&writer).expect_error(403, "missing_scope").await;
+        }
         let reader = token(&server, &publisher, &["artifact:read"]).await;
         assert_eq!(server.get(&download).bearer(&reader).send().await.status.as_u16(), 200);
 
@@ -339,9 +347,14 @@ every_database! {
     async fn deletes_a_product_when_its_slug_is_repeated(server: TestServer) {
         let (publisher, product) = seeded(&server).await;
         let delete = |slug: &str| server.delete(&product).by(&publisher).json(json!({ "slug": slug }));
+        for version in ["1.0.0", "1.1.0"] {
+            upload(&server, &product, version).by(&publisher).expect(201).await;
+        }
         delete("not-the-right-id").expect_error(400, "confirmation_mismatch").await;
         delete("acme-tools").expect(204).await;
         server.get(&product).expect_error(404, "product_not_found").await;
+        assert_eq!((server.storage.count(), settings(&server).await.storage_used_bytes), (0, 0));
+        assert_eq!(count(&server, "product_files").await, 0);
         // The slug stays taken.
         let again = server.post("/api/v1/products").by(&publisher).json(new_product("acme-tools"));
         again.expect_error(409, "product_slug_taken").await;

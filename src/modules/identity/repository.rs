@@ -122,6 +122,19 @@ pub async fn find_account(db: &Db, id: &str) -> Result<Option<AccountRecord>, Er
     db.fetch_optional(sql(ACCOUNT).push(" where accounts.id = ?").bind(id)).await
 }
 
+/// Whether an address keeps others from registering with it. One that an account only added
+/// and never proved does not.
+pub async fn email_is_held(db: &Db, email: &str) -> Result<bool, Error> {
+    let held = sql(EMAIL).push(" where email = ? and (is_primary = ? or verified_at is not null)").bind(email);
+    Ok(db.fetch_optional::<EmailRecord>(held.bind(true)).await?.is_some())
+}
+
+/// Takes an address from the account that added it and never proved it.
+pub async fn release_unproven_email(db: &Db, email: &str) -> Result<(), Error> {
+    let unproven = "delete from account_emails where email = ? and is_primary = ? and verified_at is null";
+    db.execute(sql(unproven).bind(email).bind(false)).await.map(drop)
+}
+
 pub async fn email_exists(db: &Db, email: &str) -> Result<bool, Error> {
     Ok(db.fetch_optional::<EmailRecord>(sql(EMAIL).push(" where email = ?").bind(email)).await?.is_some())
 }
@@ -231,6 +244,18 @@ pub async fn list_members(db: &Db, org_id: &str) -> Result<Vec<MemberRecord>, Er
 
 pub async fn list_orgs_of(db: &Db, user_id: &str) -> Result<Vec<MemberRecord>, Error> {
     db.fetch_all(sql(MEMBER).push(" where user_id = ? order by created_at").bind(user_id)).await
+}
+
+/// How many organizations a user owns. It locks the user until the transaction ends, so two
+/// requests at once cannot both take the last place.
+pub async fn count_owned_orgs(tx: &Db, user_id: &str, at: Timestamp) -> Result<i64, Error> {
+    #[derive(Deserialize)]
+    struct Row {
+        owned: i64,
+    }
+    tx.execute(update("accounts", sql("id = ?").bind(user_id)).set("updated_at", at)).await?;
+    let owned = sql("select count(*) as owned from org_members where user_id = ? and role = 'owner'").bind(user_id);
+    Ok(tx.fetch_one::<Row>(owned).await?.owned)
 }
 
 pub async fn insert_member(

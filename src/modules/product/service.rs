@@ -14,6 +14,7 @@ use super::validation::is_reserved_slug;
 use super::view::JAR_TYPE;
 use crate::db;
 use crate::error::{Error, Result};
+use crate::modules::auth::{Actor, Scope};
 use crate::modules::identity::validation::COOLDOWN_DAYS;
 use crate::modules::identity::{IdentityService, OrgRole, OrgSettingsRecord};
 use crate::state::AppState;
@@ -170,7 +171,7 @@ impl ProductService {
         self.require(&product.id).await
     }
 
-    /// Deletes a product when its slug is repeated. The dialog of the panel is a courtesy:
+    /// Deletes a product with its versions when its slug is repeated. The dialog of the panel is a courtesy:
     /// this also stops a script.
     pub async fn remove(&self, product: &ProductRecord, repeated_slug: &str) -> Result<()> {
         if repeated_slug != product.slug {
@@ -179,7 +180,23 @@ impl ProductService {
                 "Repeat the product id exactly to confirm deletion.",
             ));
         }
-        Ok(repository::hide_product(&self.app.db, &product.id, self.app.now()).await?)
+        let (tx, now) = (self.app.db.begin().await?, self.app.now());
+        // Waits for an upload that is being written, which would add another version.
+        repository::lock_storage(&tx, &product.owner_org_id, now).await?;
+        let versions = repository::list_versions(&tx, &product.id).await?;
+        let ids: Vec<&str> = versions.iter().map(|version| version.id.as_str()).collect();
+        let files = repository::list_files(&tx, &ids).await?;
+        for id in ids {
+            repository::delete_version(&tx, id).await?;
+        }
+        let bytes = files.iter().map(|file| file.size_bytes).sum();
+        repository::release_storage(&tx, &product.owner_org_id, bytes).await?;
+        repository::hide_product(&tx, &product.id, now).await?;
+        tx.commit().await?;
+        for file in &files {
+            self.app.storage.delete(&file.storage_key).await?;
+        }
+        Ok(())
     }
 
     /// Every version, the highest first.
@@ -245,6 +262,9 @@ impl ProductService {
         let (tx, at, version_id) = (self.app.db.begin().await?, self.app.now(), ulid());
         let size_bytes = i64::try_from(stored.size_bytes).map_err(Error::internal)?;
         let has_room = repository::claim_storage(&tx, &product.owner_org_id, size_bytes, at).await?;
+        if repository::find_by_id(&tx, &product.id).await?.is_none() {
+            return Err(no_such_product()); // Deleted during the upload.
+        }
         if repository::find_version(&tx, &product.id, upload.version).await?.is_some() {
             let message = format!("Version {} has already been published for this product.", upload.version);
             return Err(Error::conflict("version_exists", message));
@@ -294,6 +314,9 @@ impl ProductService {
         if let Some(file) = &file {
             repository::release_storage(&tx, &product.owner_org_id, file.size_bytes).await?;
         }
+        if version.is_latest {
+            repository::name_latest(&tx, &product.id, &version.channel).await?;
+        }
         tx.commit().await?;
         if let Some(file) = &file {
             self.app.storage.delete(&file.storage_key).await?;
@@ -303,6 +326,14 @@ impl ProductService {
 
     pub async fn count_download(&self, product_id: &str) -> Result<()> {
         Ok(repository::count_download(&self.app.db, product_id).await?)
+    }
+
+    /// Asks a token for the scope that reads artifacts when a product is private.
+    pub fn assert_readable(&self, product: &ProductRecord, actor: Option<&Actor>) -> Result<()> {
+        match actor {
+            Some(actor) if product.visibility == "private" => actor.require_scope(Scope::ArtifactRead),
+            _ => Ok(()),
+        }
     }
 
     async fn require(&self, id: &str) -> Result<ProductRecord> {

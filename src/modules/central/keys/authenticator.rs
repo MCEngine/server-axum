@@ -3,14 +3,17 @@
 use axum::extract::FromRef;
 
 use super::replay_guard::ReplayGuard;
+use super::repository::ActiveApiKey;
 use super::scopes::EVERY_SCOPE;
 use super::service::ApiKeyService;
-use super::signature::{SignedRequest, parse_signature_header};
-use crate::error::Result;
+use super::signature::{SignedClaim, SignedRequest, parse_signature_header};
+use crate::error::{Error, Result};
 use crate::state::AppState;
+use crate::util::clock::Timestamp;
 use crate::util::digest::{constant_time_eq, sha256_hex};
 
-/// Who sent a central request, and which families it may call.
+/// Who sent a central request, and which families it may call. A handler takes it as
+/// `Extension<CentralCaller>`.
 #[derive(Clone, Debug)]
 pub struct CentralCaller {
     /// `master` for the master key of the deployment, else the id of the key.
@@ -18,54 +21,68 @@ pub struct CentralCaller {
     pub scopes: Vec<String>,
 }
 
-/// What authentication reads of a request.
+/// What a signature covers of a request, beside its time and nonce.
 pub struct PresentedRequest<'a> {
-    pub authorization: Option<&'a str>,
     pub method: &'a str,
     /// The path and query exactly as received.
     pub path: &'a str,
     pub body_sha256: &'a str,
 }
 
+/// A key in force that a request names, with a signature nobody checked yet.
+pub struct ClaimedKey {
+    key: ActiveApiKey,
+    claim: SignedClaim,
+}
+
+impl ClaimedKey {
+    pub fn id(&self) -> &str {
+        &self.key.record.id
+    }
+}
+
 /// Accepts two credentials:
 ///
-/// - `Bearer <MCCENTRAL_SERVER_API_KEY>`, the master key, with every scope. It is compared
-///   on hashes, so the comparison takes the same time for any guess.
 /// - The signature of an issued key over the request, with the scopes of that key. The
 ///   private key never leaves the game server, and a captured request cannot be replayed.
+/// - `Bearer <MCCENTRAL_SERVER_API_KEY>`, the master key, with every scope, when the
+///   deployment has one. It is compared on hashes, so the comparison takes the same time
+///   for any guess.
 pub struct CentralAuthenticator {
     master_hash: Option<String>,
     replay: ReplayGuard,
 }
 
 impl CentralAuthenticator {
-    pub fn new(master_key: Option<&str>, window_ms: i64) -> Self {
-        Self { master_hash: master_key.map(sha256_hex), replay: ReplayGuard::new(window_ms) }
+    pub fn new(master_key: Option<&str>, window_ms: i64, start: Timestamp) -> Self {
+        Self { master_hash: master_key.map(sha256_hex), replay: ReplayGuard::new(window_ms, start) }
     }
 
-    pub async fn authenticate(&self, app: &AppState, request: PresentedRequest<'_>) -> Result<Option<CentralCaller>> {
-        let Some(authorization) = request.authorization else { return Ok(None) };
-        match bearer(authorization) {
-            Some(secret) => Ok(self.by_master_key(secret)),
-            None => self.by_signature(app, authorization, &request).await,
-        }
-    }
-
-    fn by_master_key(&self, secret: &str) -> Option<CentralCaller> {
-        let expected = self.master_hash.as_ref()?;
+    pub fn by_master_key(&self, authorization: &str) -> Option<CentralCaller> {
+        let (secret, expected) = (bearer(authorization)?, self.master_hash.as_ref()?);
         constant_time_eq(sha256_hex(secret), expected)
             .then(|| CentralCaller { id: "master".to_owned(), scopes: vec![EVERY_SCOPE.to_owned()] })
     }
 
-    async fn by_signature(
+    /// Everything the header alone can prove. A request signed before this server started
+    /// is asked to come again with a new signature: its nonce may have been used before the
+    /// start, which nothing remembers.
+    pub async fn claimed_key(&self, app: &AppState, authorization: &str) -> Result<Option<ClaimedKey>> {
+        let Some(claim) = parse_signature_header(authorization) else { return Ok(None) };
+        if !self.replay.is_fresh(claim.timestamp, app.now()) {
+            return Ok(None);
+        }
+        let Some(key) = ApiKeyService::from_ref(app).active(&claim.key_id).await? else { return Ok(None) };
+        self.replay.after_start(claim.timestamp).map_err(Error::too_many_requests)?;
+        Ok(Some(ClaimedKey { key, claim }))
+    }
+
+    pub async fn by_signature(
         &self,
         app: &AppState,
-        header: &str,
-        request: &PresentedRequest<'_>,
+        ClaimedKey { key, claim }: ClaimedKey,
+        request: PresentedRequest<'_>,
     ) -> Result<Option<CentralCaller>> {
-        let keys = ApiKeyService::from_ref(app);
-        let Some(claim) = parse_signature_header(header) else { return Ok(None) };
-        let Some(key) = keys.active(&claim.key_id).await? else { return Ok(None) };
         let signed = SignedRequest {
             method: request.method,
             path: request.path,
@@ -80,7 +97,7 @@ impl CentralAuthenticator {
         {
             return Ok(None);
         }
-        keys.mark_used(&key.record).await?;
+        ApiKeyService::from_ref(app).mark_used(&key.record).await?;
         Ok(Some(CentralCaller { id: key.record.id, scopes: key.record.scopes }))
     }
 }

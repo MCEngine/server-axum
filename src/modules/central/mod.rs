@@ -22,7 +22,6 @@ mod mcrealm;
 mod mcstory;
 mod membership;
 mod packages;
-mod rate_limit;
 pub mod universe;
 
 use axum::{Router, middleware};
@@ -33,11 +32,8 @@ use keys::CentralScope;
 
 pub use guard::{CONTENT_SHA256_HEADER, CentralGuard};
 
-/// Every family behind the guard with its scope, or nothing without a master key.
+/// Every family behind the guard with its scope.
 pub fn routes(app: &AppState) -> Router<AppState> {
-    if app.config.central_key.is_none() {
-        return Router::new();
-    }
     let families = [
         ("/v1", CentralScope::Identity, identity::routes()),
         ("/api/economy", CentralScope::Economy, economy::routes()),

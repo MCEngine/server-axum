@@ -6,11 +6,13 @@ use serde_json::{Value, json};
 use server_axum::db::sql;
 
 use crate::support::database::every_database;
-use crate::support::server::TestServer;
+use crate::support::server::{TestRequest, TestServer};
 
 const BACKPACK: &str = "aaaaaaaa-2222-3333-4444-555555555555";
 const OWNER: &str = "11111111-2222-3333-4444-555555555555";
 const STRANGER: &str = "99999999-2222-3333-4444-555555555555";
+const SERVER_A: &str = "aaaaaaaa-0000-0000-0000-000000000001";
+const SERVER_B: &str = "bbbbbbbb-0000-0000-0000-000000000002";
 const BACKPACKS: &str = "/api/mcbackpack/backpacks";
 
 fn path(route: &str) -> String {
@@ -36,6 +38,15 @@ async fn read(server: &TestServer) -> Value {
 
 async fn put(server: &TestServer, route: &str, body: Value) {
     server.put(&path(route)).with_master_key().json(body).expect(204).await;
+}
+
+fn lock<'a>(server: &'a TestServer, by: &str) -> TestRequest<'a> {
+    server.post(&path("/lock")).with_master_key().json(json!({ "server_id": by, "stale_seconds": 30 }))
+}
+
+fn store<'a>(server: &'a TestServer, by: &str, contents: Value, is_released: bool) -> TestRequest<'a> {
+    let body = json!({ "contents": contents, "server_id": by, "release": is_released });
+    server.put(&path("/contents")).with_master_key().json(body)
 }
 
 async fn opens_with(server: &TestServer, password: &str) -> bool {
@@ -67,7 +78,8 @@ every_database! {
         assert_eq!(read(&server).await.to_string(), expected.to_string());
 
         let contents = "A".repeat(100_000);
-        put(&server, "/contents", json!({ "contents": contents })).await;
+        lock(&server, SERVER_A).expect(200).await;
+        store(&server, SERVER_A, json!(contents), false).expect(204).await;
         put(&server, "/texture", json!({ "texture": "new" })).await;
         // Sent again, as after an answer that got lost: nothing is emptied.
         create(&server, BACKPACK, Some(STRANGER)).await;
@@ -75,7 +87,45 @@ every_database! {
         assert_eq!(stored["contents"], contents);
         assert_eq!(stored["textureValue"], "new");
         assert_eq!(stored["accountUuid"], OWNER);
-        put(&server, "/contents", json!({ "contents": null })).await;
+        store(&server, SERVER_A, Value::Null, false).expect(204).await;
+        assert_eq!(read(&server).await["contents"], Value::Null);
+    }
+
+    async fn one_server_at_a_time_opens_a_backpack(server: TestServer) {
+        lock(&server, SERVER_A).expect_error(404, "backpack_not_found").await;
+        create(&server, BACKPACK, Some(OWNER)).await;
+        let answers = join_all([SERVER_A, SERVER_B, STRANGER].map(|by| lock(&server, by).send())).await;
+        assert_eq!(answers.iter().filter(|answer| answer.status == 200).count(), 1);
+        for by in [SERVER_A, SERVER_B, STRANGER] {
+            server.delete(&path("/lock")).with_master_key().json(json!({ "server_id": by })).expect(204).await;
+        }
+
+        let opened = lock(&server, SERVER_A).expect(200).await;
+        assert_eq!(opened["backpack"], read(&server).await);
+        lock(&server, SERVER_A).expect(200).await;
+        lock(&server, SERVER_B).expect_error(409, "backpack_locked").await;
+        store(&server, SERVER_B, json!("Qg=="), false).expect_error(409, "lock_lost").await;
+        store(&server, SERVER_A, json!("QQ=="), true).expect(204).await;
+        // The lock ended with that write, so it stores nothing more.
+        store(&server, SERVER_A, json!("eA=="), true).expect_error(409, "lock_lost").await;
+        assert_eq!(lock(&server, SERVER_B).expect(200).await["backpack"]["contents"], "QQ==");
+    }
+
+    async fn a_server_that_stalls_loses_a_backpack(server: TestServer) {
+        create(&server, BACKPACK, Some(OWNER)).await;
+        let renew = |by: &str| {
+            server.post(&path("/lock")).with_master_key().json(json!({ "server_id": by, "renew": true }))
+        };
+        renew(SERVER_A).expect_error(409, "lock_lost").await;
+        lock(&server, SERVER_A).expect(200).await;
+        server.clock.set(server.state.now().plus_seconds(20));
+        renew(SERVER_A).expect(200).await;
+        server.clock.set(server.state.now().plus_seconds(20));
+        lock(&server, SERVER_B).expect_error(409, "backpack_locked").await;
+        server.clock.set(server.state.now().plus_seconds(20));
+        lock(&server, SERVER_B).expect(200).await;
+        renew(SERVER_A).expect_error(409, "lock_lost").await;
+        store(&server, SERVER_A, json!("QQ=="), true).expect_error(409, "lock_lost").await;
         assert_eq!(read(&server).await["contents"], Value::Null);
     }
 
@@ -151,7 +201,7 @@ every_database! {
             ("POST", "/password/verify", json!({ "rawPassword": "x" })),
             ("DELETE", "/password", json!({ "rawPassword": "x" })),
             ("DELETE", "/password", json!({ "force": true })),
-            ("PUT", "/contents", json!({ "contents": "x" })),
+            ("PUT", "/contents", json!({ "contents": "x", "server_id": SERVER_A })),
             ("PUT", "/texture", json!({ "texture": "x" })),
         ] {
             let request = server.request(method.parse().unwrap(), &path(route)).with_master_key();

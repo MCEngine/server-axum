@@ -39,16 +39,17 @@ A family is the routes of one plugin or plugin group. The prefix of each is the 
 
 ## Keys
 
-**Without `MCCENTRAL_SERVER_API_KEY` none of these routes exist**: they answer `404 route_not_found`. A request carries
-one of two credentials in `Authorization`:
+A request carries one of two credentials in `Authorization`:
 
-- `Bearer <MCCENTRAL_SERVER_API_KEY>`, the master key. It opens every family.
-- `MCC-MLDSA65 key=...,ts=...,nonce=...,sig=...`, the signature of an issued key. It opens the scopes of that key.
+- `MCC-MLDSA65 key=...,ts=...,nonce=...,sig=...`, the signature of an issued key. It opens the scopes of that key, and
+  the key can be revoked. Use it: one key for each game server.
+- `Bearer <MCCENTRAL_SERVER_API_KEY>`, the master key. It opens every family, never expires, and travels in every
+  request. Without the setting there is no master key, and only issued keys work.
 
 An issued key is an ML-DSA-65 key pair (FIPS 204, a post-quantum signature). The server stores the public half only, so
 neither its database nor a captured request can sign anything. A signature covers the method, the path with the query,
 the time, a nonce and the hash of the body. The server refuses a time more than 60 seconds from its own clock, and a
-nonce it has seen for that key.
+nonce it has seen for that key. It forgets the nonces when it stops, so it refuses a signature made before its start.
 
 [Manage central keys](../../skills/server-axum-manage-central-keys/SKILL.md) says how to issue, list and revoke them.
 
@@ -56,13 +57,19 @@ nonce it has seen for that key.
 |---|---|
 | `401 invalid_server_token` | The credential is missing, wrong, revoked, too old or used before |
 | `403 scope_denied` | The key has no scope for this family. `details.scope` names it |
-| `429 rate_limited` | The caller sent more than `MCCENTRAL_RATE_LIMIT_PER_MINUTE` in a minute, over all families. `Retry-After` has the seconds to wait |
+| `429 rate_limited` | One of the three below. `Retry-After` has the seconds to wait |
+
+- The key asked the [central brain](#central-brain) or searched the log more than `MCCENTRAL_RATE_LIMIT_PER_MINUTE`
+  times in a minute. No other request is counted, because a refused save loses what a player did.
+- The address sent more than 30 wrong credentials in a minute. A valid key still works from there.
+- The request was signed before the server started. Sign it again.
 
 ## Bodies
 
-A JSON body has at most 1 MB. For `/api/mcmultiverse`, `/api/mcrealm`, `/api/mcpass`, `/api/mcbackpack` and
-`/api/mcagents-chat`, which send whole inventories and conversations, it has at most 8 MB. More is
-`413 payload_too_large` with the limit in `details.limit`. Only a [world bundle](#world-bundles) has a limit of its own.
+A JSON body has at most 64 MB, in every family, because a page of full shulker boxes is large. More is
+`413 payload_too_large` with the limit in `details.limit`. A body has 30 seconds to arrive and one more for each
+megabyte of the limit, or the answer is `400 incomplete_body`. The server looks at the key first and reads no body of a
+stranger. Only a [world bundle](#world-bundles) has a limit of its own.
 
 A wrong field is `400 validation_failed`. `/api/mcmultiverse` and `/api/mcrealm` also refuse a field they do not know;
 the other families ignore it.
@@ -92,18 +99,22 @@ time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
 | `PUT` | `/v1/players/{uuid}/stats` | all ten | `404 player_not_found` for a player who was never created |
 | `GET` | `/v1/players/{uuid}/stats/{key}` | | `{value}`; an unknown key is `400 unknown_stat` |
 | `POST` | `/v1/players/{uuid}/stats/{key}/add` | `{amount}` | Added in one statement, so concurrent adds all land |
+| `POST` | `/v1/players/{uuid}/stats/change` | `{changes: {"<stat>": amount}}` | All ten stats after the change. `409 not_enough`, and nothing changes, when a stat would fall below 0 |
 | `GET` | `/v1/players/{uuid}/profession` | | `{professionCode}`; `404 profession_not_worn` |
 | `PUT` | `/v1/players/{uuid}/profession` | `{professionCode}` | `422 unknown_profession` when the code is not registered |
 | `GET` | `/v1/players/{uuid}/professions/{code}/progress` | | `{level, exp}`; `404 progress_not_found` when never worn |
-| `PUT` | `/v1/players/{uuid}/professions/{code}/progress` | `{level, exp}` | Creates or replaces |
+| `PUT` | `/v1/players/{uuid}/professions/{code}/progress` | `{level, exp, expected?: {level, exp}}` | Creates or replaces. With `expected` only over that progress, or `409 progress_changed` |
 | `POST` | `/v1/profession-logs` | `{playerUuid, professionCode, actionType}` | |
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
 | `GET` | `/v1/identities/{uuid}/skills`, `/v1/identities/{uuid}/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
-| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem}`, `null` clears | `skillItem` is the whole serialized item, limited only by the 1 MB request body |
-| `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode}`, `null` clears | At most 255 characters |
+| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem, skill_code?, expect_empty?}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the [body](#bodies). `409 already_equipped` when another slot holds the skill with that `skill_code` |
+| `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode, expect_empty?}`, `null` clears | At most 255 characters |
 | `GET` | `/v1/identities/{uuid}/cosmetics` | | `{skin, aura}`, both `null` when nothing is saved |
 | `PUT` | `/v1/identities/{uuid}/cosmetics` | `{skin}` and/or `{aura}` | A field left out is kept; a field sent as `null` is cleared |
+
+With `expect_empty: true` a slot is only filled: `409 slot_taken` when it holds something, and `409 already_equipped` when
+another slot holds the same. Of two servers that equip at once, one is refused.
 
 ## MCEconomy, Market and SlayerRewards
 
@@ -120,11 +131,18 @@ answers write it as a text, and a request may use a text or a number.
 | `create_currency` | `system_code`, `display_name`, `is_transferable` (default `true`) | `{currency}` with its numeric `id`; a known code has its name and flag updated |
 | `get_currencies` | | `{currencies: [...]}` |
 | `get_wallet` | `account_type`, `account_uuid`, `currency_id` | `{wallet}`, opened at `"0"` (with its account) the first time; `404 currency_not_found` |
-| `set_wallet` | the same and `amount` | `{wallet}` |
-| `insert_log` | `account_type`, `account_uuid`, `scope`, `currency_id`, `amount`, and optional `transaction_uuid`, `reference_type`, `reference_id` | `{success: true}` |
+| `change_balances` | `operation_id` (a UUID), `changes`, `logs` | `{applied: true, wallets}`, one wallet for each change and in their order; `409 balance_refused` |
 
-`set_wallet` stores the balance it is given. When two servers change the same wallet at the same moment, the later one
-wins and the other change is lost.
+`change_balances` is the only way to change money. It does everything or nothing, for at most 1000 changes and 1000
+logs.
+
+- A change is `{account_type, account_uuid, currency_id, amount, minimum?, maximum?, set?}`. `amount` is added, and a
+  negative one is taken. With `set: true` it is the new balance. `minimum` (default 0) and `maximum` are the limits of
+  the balance after the change. When one is passed, nothing changes and the answer is `409 balance_refused`.
+- A log is `{account_type, account_uuid, scope, currency_id, amount}` with the optional `transaction_uuid`,
+  `reference_type` and `reference_id`.
+- A repeated `operation_id` changes nothing and answers the balances of now, so a request whose answer was lost can be
+  sent again with the same id. The server knows an id for 24 hours.
 
 ### `POST /api/economy/market`
 
@@ -142,8 +160,8 @@ wins and the other change is lost.
 |---|---|---|
 | `log_kill` | `player_uuid`, `mob_type`, and optional `world`, `x`, `y`, `z` | `{success: true}` |
 | `log_reward` | `player_uuid`, `mob_type`, `currency`, `amount` | `{success: true}` |
-| `get_kills` | `player_uuid`, `limit` (1 to 1000, default 50) | `{kills}`, newest first |
-| `get_rewards` | `player_uuid`, `limit` (1 to 1000, default 50) | `{rewards}`, newest first |
+| `get_kills` | `player_uuid`, `limit` (1 to 1000, default 50) | `{kills}`, newest first. An entry is kept for 90 days |
+| `get_rewards` | `player_uuid`, `limit` (1 to 1000, default 50) | `{rewards}`, newest first. The same |
 
 ## MCAgents
 
@@ -208,8 +226,8 @@ data folder. The project id is in the body or the query and not in the path, bec
 
 ## MCLog
 
-Under `/api/mclog`. One log for the whole network. A search ranks every entry that was embedded with the same model by
-cosine similarity. Model names are stored in lower case.
+Under `/api/mclog`. One log for the whole network. A search ranks the newest 5000 entries that were embedded with the same
+model by cosine similarity. Model names are stored in lower case.
 
 | Method | Path | Body or query | Answer |
 |---|---|---|---|
@@ -218,6 +236,7 @@ cosine similarity. Model names are stored in lower case.
 | `GET` | `/logs/count` | | `{count}` |
 | `PUT` | `/logs/{id}/embeddings` | `{model_name, embedding}`, a list of 1 to 8192 numbers | `204`; `404 log_not_found` |
 | `POST` | `/logs/search` | `{model_name, embedding, limit?}` with `limit` 1 to 100, default 10 | `{matches: [{id, contents, created_at, similarity}]}`, best first |
+| `POST` | `/logs/prune` | `{before}`, in milliseconds since 1970 | `{deleted}`: how many older entries were deleted |
 
 ## MCStory
 
@@ -238,7 +257,7 @@ An achievement key has up to 64 lower case letters, digits and underscores, and 
 
 Under `/api/mcmultiverse` and `/api/mcrealm`. A network runs one of the two plugins. MCMultiverse keeps the inventory,
 the ender chest and the equipment of an account the same in every world. MCRealm keeps them for each realm, so nothing
-crosses from one realm to another. `contents` is Base64 of at most 4000000 characters, stored as given.
+crosses from one realm to another. `contents` is Base64 of at most 16000000 characters, stored as given.
 
 Routes on both prefixes:
 
@@ -247,16 +266,22 @@ Routes on both prefixes:
 | `PUT` | `/accounts/{type}/{uuid}` | | `201 {account}` when created with one inventory page and one ender chest page, `200` when present |
 | `GET` | `/accounts/{type}/{uuid}` | | `{account}` with `inventory_page_limit` and `enderchest_page_limit`; `404 account_not_found` |
 | `PATCH` | `/accounts/{type}/{uuid}/property` | `{inventory_page_limit?, enderchest_page_limit?}`, each 1 to 1000 | `{account}`; `404 account_not_found` |
-| `POST` | `/accounts/{type}/{uuid}/session` | `{server_id, stale_seconds?}` (1 to 3600, default 30) | `{session}` when free, held by this server, or older than `stale_seconds`; `409 session_held` with `held_by` and `locked_at` otherwise |
+| `POST` | `/accounts/{type}/{uuid}/session` | `{server_id, stale_seconds?, renew?}` (1 to 3600, default 30) | `{session}` when free, held by this server, or older than `stale_seconds`; `409 session_held` with `held_by` and `locked_at` otherwise. With `renew: true` it only refreshes an own lock, or `409 session_lost` |
 | `DELETE` | `/accounts/{type}/{uuid}/session` | `{server_id}` | `{released}`; only the holder releases |
 | `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/membership` | `PUT`: `{membership_type, expires_at?}` (ISO 8601 with an offset, `null` for never) | `{membership}` with `active`; `PUT` creates the account; `GET` is `404 membership_not_found` when none; `DELETE` answers `{cleared}` |
 | `GET` | `/worlds` | | `{worlds}` by name |
 | `GET` | `/worlds/by-name/{name}` | | `{world}`; `404 world_not_found` |
-| `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`); `409 world_name_taken`. A world is never deleted |
+| `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |
 | `POST` | `/worlds/{world_id}/open`, `/worlds/{world_id}/close` | | `{world}`; `404 world_not_found`. Closing keeps every row |
+| `PUT` | `/worlds/{world_id}/drop-on-death` | `{drop_on_death}`, `true` or `false` | `{world}`; `404 world_not_found`. A new world has `false`, and a `PUT` of the world keeps what is set |
 | `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
-| `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found` |
+| `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. `409 world_leased_elsewhere` when another [instance](#instances) has the world loaded |
+
+The `world_name` of `/worlds` is the folder of the world. It has at most 255 characters. Under `/api/mcmultiverse` it is
+one name of letters, digits, `_` and `-`, with single dots between them. Under `/api/mcrealm` it may also be a path of
+such names, as `realms/season/main/farm`. In a path of `by-name`, write a slash as `%2F`. Names that differ only in case
+are the same name, for worlds, realms and universes.
 
 A rule is `{rule: "require", membership_type}`, or `{rule: "allow", account_type, account_uuid}`, or the same with
 `"deny"`. The check goes in this order:
@@ -275,11 +300,15 @@ Page routes, under `/api/mcmultiverse/accounts/{type}/{uuid}` and
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `GET` | `/inventory`, `/enderchest` | | `{pages}` by page number |
-| `GET` / `PUT` | `/inventory/{page}`, `/enderchest/{page}` | `PUT`: `{contents}`; page 1 to 1000 | `{page}`; `404 page_not_found` |
-| `GET` / `PUT` | `/equipment` | `PUT`: `{contents}` | `{equipment}`; `404 equipment_not_found` |
-| `PUT` | `/snapshot` | `{inventory: [{page_number, contents}], equipment, enderchest: [...], release_session: {server_id}?}` | `{saved: true}`; every write and the release in one transaction |
+| `GET` / `PUT` | `/inventory/{page}`, `/enderchest/{page}` | `PUT`: `{contents, session}`; page 1 to 1000 | `{page}`; `404 page_not_found` |
+| `GET` / `PUT` | `/equipment` | `PUT`: `{contents, session}` | `{equipment}`; `404 equipment_not_found` |
+| `PUT` | `/snapshot` | `{inventory: [{page_number, contents}], equipment, enderchest: [...], session}` | `{saved: true}`; every write and the release in one transaction |
 
-A page write creates the account when it is missing. Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
+Every write names its `session`: `{server_id, release?}`. The server must hold the session of the account, or the answer
+is `409 session_lost` and nothing is written. `release: true` ends the session with the write. So a game server that
+stalled and lost a player cannot write old items over new ones. `server_id` is a UUID the game server makes at each
+start. Something that changes the pages of an account that is offline takes the session first.
+Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
 
 MCRealm only:
 
@@ -293,8 +322,19 @@ MCRealm only:
 | `POST` | `/realms/{realm_id}/open`, `/realms/{realm_id}/close` | | `{realm}`; `404 realm_not_found`. Closing keeps every page |
 | `GET` / `PUT` / `POST` / `DELETE` | `/realms/{realm_id}/access/rules` | as for worlds | `{rules}` |
 | `GET` | `/realms/{realm_id}/access/{type}/{uuid}` | | `{access}`, decided as for worlds by the status and rules of the realm |
-| `PUT` / `DELETE` | `/realms/{realm_id}/worlds/{world_id}` | | `204`; a world sits in one realm, so `PUT` moves it |
-| `GET` | `/worlds/{world_id}/realm` | | `{realm}`; `404 world_not_in_realm` |
+| `GET` | `/universes` | | `{universes}` of every realm, each with `realm_id` and `universe_name` |
+| `POST` | `/realms/{realm_id}/universes` | `{id?, universe_name}` | `201 {universe}`; `404 realm_not_found`; `409 universe_name_taken` or `universe_exists` |
+| `DELETE` | `/realms/{realm_id}/universes/{universe_id}` | | `204`; `404 universe_not_found`; `409 universe_not_empty` while a world is in it, `409 universe_is_main` for `main` |
+| `PUT` | `/universes/{universe_id}/worlds/{world_id}` | `{world_name}`, one folder name of at most 64 characters | `204`; a world sits in one universe, so `PUT` moves it. `404 universe_not_found` or `world_not_found`; `409 world_name_taken` |
+| `GET` | `/universe-worlds` | | `{worlds}`, every world that is in a universe: `{world_id, universe_id, realm_id, world_name}` |
+| `GET` | `/worlds/{world_id}/universe` | | `{universe, world_name}`; `404 world_not_in_universe` |
+| `GET` | `/worlds/{world_id}/realm` | | `{realm}` of the universe of the world; `404 world_not_in_realm` |
+
+A realm holds universes, and a universe holds worlds. A new realm has the universe `main`. `world_name` in a universe is
+the name players use, so two universes may each have a `farm`. `world_name` of `/worlds` is the folder on the disk, and
+no two worlds of the network share it.
+
+The name of a realm or a universe has 1 to 64 letters, digits, `_` and `-`, and starts with a letter or a digit.
 
 The access of a realm and of a world are checked on their own. MCRealm asks for both.
 
@@ -371,9 +411,15 @@ Under `/api/mcbackpack`, with camelCase fields. A backpack is
 | `PUT` | `/backpacks/{uuid}/password` | `{rawPassword}` | `204` |
 | `DELETE` | `/backpacks/{uuid}/password` | `{rawPassword}`, or `{force: true}` without one | `{success}`: `false` for a wrong password |
 | `POST` | `/backpacks/{uuid}/password/verify` | `{rawPassword}` | `{valid}`; `true` when there is no password |
-| `PUT` | `/backpacks/{uuid}/contents` | `{contents}`, or `null` | `204` |
+| `POST` | `/backpacks/{uuid}/lock` | `{server_id, stale_seconds?, renew?}` (1 to 3600, default 30) | `{backpack}` with its contents when the lock was free, own, or older than `stale_seconds`; `409 backpack_locked` otherwise. With `renew: true` it only refreshes an own lock, or `409 lock_lost` |
+| `DELETE` | `/backpacks/{uuid}/lock` | `{server_id}` | `204`; only the holder releases |
+| `PUT` | `/backpacks/{uuid}/contents` | `{contents, server_id, release?}`; `contents` may be `null` | `204`; `409 lock_lost`, and nothing is written, unless `server_id` holds the lock. `release: true` ends the lock with the write |
 | `PUT` | `/backpacks/{uuid}/texture` | `{texture}` | `204` |
 | `GET` | `/accounts/{type}/{uuid}/backpacks` | `?limit`, at most and by default 500 | `{backpacks}`, oldest first |
+
+A backpack is open on one server at a time. A server locks it before it shows the contents, renews the lock while it is
+open, and writes with `release`. `server_id` is a UUID the game server makes at each start, so a server that was away
+too long cannot write old items over new ones. `contents` has at most 16000000 characters.
 
 The server hashes a password and never answers the hash. A password has at most 1024 characters and a texture at most
 16000.
@@ -385,7 +431,7 @@ Under `/api/mcachievement`, with camelCase fields.
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `GET` | `/accounts/{type}/{uuid}/progress` | | `{progress: [{achievementId, tier, unlockedAt}]}`, empty for an unknown account |
-| `PUT` | `/accounts/{type}/{uuid}/progress` | the same | `204`; replaces everything the account had |
+| `PUT` | `/accounts/{type}/{uuid}/progress` | the same | `204`; adds to what the account has. The higher `tier` and the earlier `unlockedAt` stay, and so does every record that is not named |
 
 `achievementId` has 1 to 128 characters and is in the list once. `tier` is 0 or more. `unlockedAt` is in milliseconds
 since 1970, or `null` for one that is not unlocked.
@@ -397,17 +443,21 @@ server, for what one game server cannot know. That agent has two tools:
 
 | Tool | What it does |
 |---|---|
-| `search_knowledge` | Ranks the knowledge pages below and the log of [MCLog](#mclog) by their closeness to the question |
+| `search_knowledge` | Ranks the knowledge pages below by their closeness to the question, and with `include_logs` the log of [MCLog](#mclog) too |
 | `web_search` | Asks the model again with the web search of OpenRouter, and keeps the pages it names |
 
 **The key of the caller pays.** Every call to the AI API uses the `token` of the request. The server never stores it.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/api/mcagents/ask_global` | `{question, token, model?, api_url?}` | `{answer, sources: [{type, title, ref}], model, steps, total_tokens}` |
+| `POST` | `/api/mcagents/ask_global` | `{question, token, model?, api_url?, include_logs?}` | `{answer, sources: [{type, title, ref}], model, steps, total_tokens}` |
 | `POST` | `/api/mcagents/knowledge` | `{title, content, source?, token, api_url?}` | `201` and the page; embedded once with the key of the caller |
 | `GET` | `/api/mcagents/knowledge` | `?limit` (1 to 500, default 50) | `{knowledge}`, newest first |
 | `DELETE` | `/api/mcagents/knowledge/{id}` | | `204` |
+
+The log holds what players wrote, so it is read only when `include_logs` is `true` **and** the key has the scope
+`mclog`. Without the scope the field does nothing. One round runs at most 4 tool calls, and an answer of the AI API has
+at most 8 MB.
 
 `model` and the number of rounds have defaults in [Environment Variables](../environments/env.md#central-plugin-api).
 `api_url` names another OpenAI-compatible API for the key. Unless it is `CENTRAL_OPENROUTER_URL`, it must be `https` on

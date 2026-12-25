@@ -14,6 +14,9 @@ use crate::state::AppState;
 use crate::util::digest::{constant_time_eq, sha256_hex};
 use crate::util::ids::{secret_token, ulid};
 
+/// How long a replaced refresh token may arrive again without ending its session.
+const REUSE_GRACE_MS: i64 = 30_000;
+
 #[derive(Clone)]
 pub struct AuthService {
     app: AppState,
@@ -84,20 +87,30 @@ impl AuthService {
         self.issue(db, &account_id, device).await
     }
 
+    /// Sets another password and signs every other device out.
+    pub async fn change_password(&self, account_id: &str, session_id: &str, current: &str, next: &str) -> Result<()> {
+        let stored = repository::find_password_hash(&self.app.db, account_id).await?;
+        if !verify_password(current, stored.as_deref().unwrap_or(DECOY_HASH)).await? {
+            return Err(Error::forbidden("wrong_password", "The current password is wrong."));
+        }
+        let hash = hash_password(next).await?;
+        let (tx, at) = (self.app.db.begin().await?, self.app.now());
+        repository::set_password(&tx, account_id, &hash, at).await?;
+        repository::revoke_other_sessions(&tx, account_id, session_id, at).await?;
+        Ok(tx.commit().await?)
+    }
+
     /// Exchanges a refresh token for the next one.
     pub async fn refresh(&self, refresh_token: &str) -> Result<IssuedSession> {
         let (db, now) = (&self.app.db, self.app.now());
         let not_valid = || Error::unauthorized_because("invalid_refresh_token", "That refresh token is not valid.");
         let used_hash = sha256_hex(refresh_token);
-        let session = repository::find_session_by_refresh_hash(db, &used_hash).await?.ok_or_else(not_valid)?;
+        let Some(session) = repository::find_session_by_refresh_hash(db, &used_hash).await? else {
+            self.end_if_stolen(&used_hash).await?;
+            return Err(not_valid());
+        };
         if session.revoked_at.is_some() {
-            // The token of a revoked session was captured, so nothing of this account is
-            // trusted any more.
-            repository::revoke_all_sessions(db, &session.account_id, now).await?;
-            return Err(Error::unauthorized_because(
-                "refresh_token_reused",
-                "This session has been signed out everywhere because a token was reused.",
-            ));
+            return Err(not_valid());
         }
         if session.expires_at <= now {
             repository::revoke_session(db, &session.id, now).await?;
@@ -110,6 +123,30 @@ impl AuthService {
             return Err(not_valid());
         }
         self.issued(&session.account_id, session.id, next)
+    }
+
+    /// Ends the session of a token that was already replaced: two parties hold it. Two tabs,
+    /// or a client that lost an answer, send one again at once, which is no theft.
+    async fn end_if_stolen(&self, used_hash: &str) -> Result<()> {
+        let (db, now) = (&self.app.db, self.app.now());
+        let session = repository::find_session_by_previous_hash(db, used_hash).await?;
+        let stolen = session.filter(|session| {
+            session.revoked_at.is_none() && now.millis() - session.last_used_at.millis() > REUSE_GRACE_MS
+        });
+        let Some(session) = stolen else { return Ok(()) };
+        repository::revoke_session(db, &session.id, now).await?;
+        Err(Error::unauthorized_because(
+            "refresh_token_reused",
+            "This session has been signed out because its token was used twice.",
+        ))
+    }
+
+    /// Ends the session a refresh token belongs to, for a client whose access token expired.
+    pub async fn logout_by_refresh_token(&self, refresh_token: &str) -> Result<()> {
+        match repository::find_session_by_refresh_hash(&self.app.db, &sha256_hex(refresh_token)).await? {
+            Some(session) => self.logout(&session.id).await,
+            None => Ok(()),
+        }
     }
 
     pub async fn logout(&self, session_id: &str) -> Result<()> {

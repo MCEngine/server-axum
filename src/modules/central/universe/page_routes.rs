@@ -5,11 +5,11 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::contents::{contents, contents_body};
-use super::pages::{NewPage, PageKind, PageStore, PageTables, Snapshot};
+use super::contents::contents;
+use super::pages::{NewPage, PageKind, PageStore, PageTables, SessionClaim, Snapshot};
 use super::path::PathNames;
 use crate::error::{Error, Result};
-use crate::http::{JsonBody, Slot};
+use crate::http::{Fields, JsonBody, Slot};
 use crate::modules::central::http::uuid;
 use crate::state::AppState;
 
@@ -61,7 +61,7 @@ async fn save_page<F: PageFamily>(
     kind: PageKind,
 ) -> Result<Json<Value>> {
     let store = store::<F>(&app, &path).await?;
-    let contents = contents_body(&body)?;
+    let (contents, session) = read_contents(&body)?;
     let (account, page_number, now) = (path.account()?, path.page()?, app.now());
     let answer = json!({ "page": { "page_number": page_number, "contents": contents, "updated_at": now } });
 
@@ -70,7 +70,7 @@ async fn save_page<F: PageFamily>(
         PageKind::Inventory => Snapshot { inventory: page, ..Snapshot::default() },
         PageKind::Enderchest => Snapshot { enderchest: page, ..Snapshot::default() },
     };
-    store.save(&app.db, &account, &snapshot, now).await?;
+    store.save(&app.db, &account, &snapshot, &session, now).await?;
     Ok(Json(answer))
 }
 
@@ -87,11 +87,11 @@ async fn save_equipment<F: PageFamily>(
     body: JsonBody,
 ) -> Result<Json<Value>> {
     let store = store::<F>(&app, &path).await?;
-    let contents = contents_body(&body)?;
+    let (contents, session) = read_contents(&body)?;
     let (account, now) = (path.account()?, app.now());
     let answer = json!({ "equipment": { "contents": contents, "updated_at": now } });
     let snapshot = Snapshot { equipment: Some(contents), ..Snapshot::default() };
-    store.save(&app.db, &account, &snapshot, now).await?;
+    store.save(&app.db, &account, &snapshot, &session, now).await?;
     Ok(Json(answer))
 }
 
@@ -101,29 +101,40 @@ async fn save_snapshot<F: PageFamily>(
     body: JsonBody,
 ) -> Result<Json<Value>> {
     let store = store::<F>(&app, &path).await?;
-    let snapshot = read_snapshot(&body)?;
-    store.save(&app.db, &path.account()?, &snapshot, app.now()).await?;
+    let (snapshot, session) = read_snapshot(&body)?;
+    store.save(&app.db, &path.account()?, &snapshot, &session, app.now()).await?;
     Ok(Json(json!({ "saved": true })))
 }
 
-fn read_snapshot(body: &JsonBody) -> Result<Snapshot> {
+fn read_contents(body: &JsonBody) -> Result<(String, SessionClaim)> {
+    let mut fields = body.fields();
+    let read = (contents(fields.text("contents")).required(), session(&mut fields));
+    fields.strict();
+    fields.finish()?;
+    Ok(read)
+}
+
+fn read_snapshot(body: &JsonBody) -> Result<(Snapshot, SessionClaim)> {
     let mut fields = body.fields();
     let snapshot = Snapshot {
         inventory: pages(fields.field("inventory")),
         equipment: contents(fields.text("equipment")).nullish(),
         enderchest: pages(fields.field("enderchest")),
-        release_server_id: fields
-            .field("release_session")
-            .object(|session| {
-                let server_id = uuid(session.text("server_id")).required();
-                session.strict();
-                server_id
-            })
-            .nullish(),
     };
+    let session = session(&mut fields);
     fields.strict();
     fields.finish()?;
-    Ok(snapshot)
+    Ok((snapshot, session))
+}
+
+fn session(fields: &mut Fields<'_>) -> SessionClaim {
+    let read = |session: &mut Fields<'_>| {
+        let server_id = uuid(session.text("server_id")).required();
+        let is_released = session.boolean("release").default(false);
+        session.strict();
+        SessionClaim { server_id, is_released }
+    };
+    fields.field("session").object(read).required()
 }
 
 fn pages(field: Slot<'_>) -> Vec<NewPage> {

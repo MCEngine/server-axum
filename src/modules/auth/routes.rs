@@ -6,11 +6,11 @@ use axum::extract::State;
 use axum::http::header::{COOKIE, SET_COOKIE, USER_AGENT};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::actor::{Actor, Session};
+use super::actor::{Actor, MaybeActor, Session};
 use super::repository::ApiTokenRecord;
 use super::service::{AuthService, Device, IssuedSession, NewApiToken, Registration};
 use super::tokens::Scope;
@@ -28,6 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/login", post(login))
         .route("/auth/refresh", post(refresh))
         .route("/auth/logout", post(logout))
+        .route("/me/password", put(change_password))
         .route("/me/sessions", get(list_sessions))
         .route("/me/sessions/{id}", delete(revoke_session))
         .route("/tokens", get(list_own_tokens).post(create_token))
@@ -43,14 +44,17 @@ async fn register(
     headers: HeaderMap,
     body: JsonBody,
 ) -> Result<Response> {
+    if !app.config.registration_enabled {
+        return Err(Error::forbidden("registration_closed", "This server takes no new accounts."));
+    }
+    limit_sign_ins(&app, &context)?;
     let mut fields = body.fields();
     let account = NewAccount {
         handle: validation::handle(fields.text("handle")).required(),
         display_name: validation::display_name(fields.text("displayName")).required(),
         email: validation::email(fields.text("email")).required(),
     };
-    // A length and no rule about characters, which mostly makes people write `Password1!`.
-    let password = fields.text("password").min(12).max(256).required();
+    let password = new_password(fields.text("password"));
     let label = device_label(fields.text("deviceLabel"));
     fields.finish()?;
     let session = auth.register(Registration { account, password }, device(label, &headers, context)).await?;
@@ -64,6 +68,7 @@ async fn login(
     headers: HeaderMap,
     body: JsonBody,
 ) -> Result<Response> {
+    limit_sign_ins(&app, &context)?;
     let mut fields = body.fields();
     let email = validation::email(fields.text("email")).required();
     let password = fields.text("password").min(1).max(256).required();
@@ -79,12 +84,35 @@ async fn refresh(State(app): State<AppState>, State(auth): State<AuthService>, h
     Ok(signed_in(&app, auth.refresh(token).await?).into_response())
 }
 
-async fn logout(State(auth): State<AuthService>, Session(actor): Session) -> Result<Response> {
-    if let Some(session_id) = actor.session_id() {
+/// Works without an access token, which has often expired by the time somebody signs out.
+async fn logout(State(auth): State<AuthService>, caller: MaybeActor, headers: HeaderMap) -> Result<Response> {
+    if let Some(session_id) = caller.0.as_ref().and_then(Actor::session_id) {
         auth.logout(session_id).await?;
+    }
+    if let Some(token) = refresh_token(&headers) {
+        auth.logout_by_refresh_token(token).await?;
     }
     let cleared = format!("{REFRESH_COOKIE}=; Path=/api/v1/auth; Expires=Thu, 01 Jan 1970 00:00:00 GMT");
     Ok((StatusCode::NO_CONTENT, [(SET_COOKIE, cleared)]).into_response())
+}
+
+async fn change_password(
+    State(app): State<AppState>,
+    State(auth): State<AuthService>,
+    State(audit): State<AuditService>,
+    Session(actor): Session,
+    context: RequestContext,
+    body: JsonBody,
+) -> Result<StatusCode> {
+    limit_sign_ins(&app, &context)?;
+    let mut fields = body.fields();
+    let current = fields.text("currentPassword").min(1).max(256).required();
+    let next = new_password(fields.text("newPassword"));
+    fields.finish()?;
+    auth.change_password(&actor.account_id, actor.session_id().unwrap_or_default(), &current, &next).await?;
+    let subject = (SubjectType::Account, actor.account_id.as_str());
+    record_event(&audit, &actor, subject, "account.password_changed", None, context).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list_sessions(State(auth): State<AuthService>, Session(actor): Session) -> Result<Json<Value>> {
@@ -146,8 +174,7 @@ async fn create_token(
         identity.assert_may_administer(&owner, &actor.account_id, OrgRole::Admin).await?;
     }
     let (token, record) = auth.create_api_token(request.for_owner(owner_id, &actor)).await?;
-    let metadata = json!({ "name": record.name, "scopes": request.scopes });
-    record_event(&audit, &actor, (SubjectType::Token, &record.id), "token.created", Some(metadata), context).await;
+    record_token(&audit, &actor, &record, &request.scopes, context).await;
     created(&identity, &actor, token, &record).await
 }
 
@@ -187,9 +214,7 @@ async fn create_org_token(
     let org = administered_org(&identity, &handle, &actor).await?;
     let request = TokenRequest::read(&body)?;
     let (token, record) = auth.create_api_token(request.for_owner(&org.id, &actor)).await?;
-    // Filed under the organization, whose admins read that trail.
-    let metadata = json!({ "token": record.id, "name": record.name, "scopes": request.scopes });
-    record_event(&audit, &actor, (SubjectType::Org, &org.id), "token.created", Some(metadata), context).await;
+    record_token(&audit, &actor, &record, &request.scopes, context).await;
     created(&identity, &actor, token, &record).await
 }
 
@@ -245,6 +270,16 @@ impl TokenRequest {
     }
 }
 
+/// Refuses an address that tried too many passwords, before one is hashed.
+fn limit_sign_ins(app: &AppState, context: &RequestContext) -> Result<()> {
+    app.sign_ins.take(&context.origin(), app.now()).map_err(Error::too_many_requests)
+}
+
+/// A length and no rule about characters, which mostly makes people write `Password1!`.
+fn new_password(field: Validated<'_, String>) -> String {
+    field.min(12).max(256).required()
+}
+
 fn device_label(field: Validated<'_, String>) -> Option<String> {
     field.max(64).optional()
 }
@@ -264,8 +299,8 @@ fn refresh_token(headers: &HeaderMap) -> Option<&str> {
 fn signed_in(app: &AppState, session: IssuedSession) -> impl IntoResponse {
     let secure = if app.config.is_production() { "; Secure" } else { "" };
     let cookie = format!(
-        "{REFRESH_COOKIE}={}; Max-Age=2592000; Path=/api/v1/auth; HttpOnly{secure}; SameSite=Lax",
-        session.refresh_token
+        "{REFRESH_COOKIE}={}; Max-Age={}; Path=/api/v1/auth; HttpOnly{secure}; SameSite=Lax",
+        session.refresh_token, app.config.refresh_token_ttl_seconds
     );
     let body = json!({
         "access_token": session.access_token,
@@ -309,6 +344,22 @@ async fn created(
     let mut view = public_token(record, &identity.require_account(&actor.account_id).await?)?;
     view["token"] = json!(token);
     Ok((StatusCode::CREATED, Json(view)).into_response())
+}
+
+/// A token of an organization is filed under it, whose admins read that trail.
+async fn record_token(
+    audit: &AuditService,
+    actor: &Actor,
+    token: &ApiTokenRecord,
+    scopes: &[String],
+    context: RequestContext,
+) {
+    let subject = match token.owner_account_id == actor.account_id {
+        true => (SubjectType::Token, token.id.as_str()),
+        false => (SubjectType::Org, token.owner_account_id.as_str()),
+    };
+    let metadata = json!({ "token": token.id, "name": token.name, "scopes": scopes });
+    record_event(audit, actor, subject, "token.created", Some(metadata), context).await;
 }
 
 async fn record_event(

@@ -12,7 +12,7 @@ related:
 source-paths:
   - Cargo.toml
   - src/
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Repository Map
@@ -56,14 +56,14 @@ updated: 2026-12-24
 | `src/modules/fleet/` | Registered servers, inventory and desired state |
 | `src/modules/audit/` | Two event tables, written from routes |
 | `src/modules/source/` | Mirroring an artifact from another site |
-| `src/modules/news/` | News, written by `NEWS_AUTHORS` |
+| `src/modules/news/` | News, written by the account ids in `NEWS_AUTHORS` |
 | `src/modules/central/` | One folder per plugin family, `keys/` and the guard, behind `MCCENTRAL_SERVER_API_KEY` |
 | `tests/server/` | Tests of the whole server: [[testing-rules]] |
 | `wiki/` | Human documentation |
 
 ## Deliberately Absent
 
-- Rate limiting under `/api/v1`, though the contract specifies the limits. Central routes have it.
+- Rate limiting under `/api/v1`, except for passwords. The central routes limit costly requests and wrong keys.
 - Artifact signing.
 - An OAuth provider redirect. `link_identity` and `sign_in_with_identity` exist.
 - A CORS layer: [[0008-no-cors-layer]].

@@ -15,9 +15,9 @@ The central server of the MCEngine Minecraft plugins, written in Rust with axum.
 With Docker, in a clone of this repository:
 
 ```bash
-docker build -t server-axum:1.0.0 .
+docker build -t server-axum:1.1.0 .
 docker run -d --name server-axum -p 3000:3000 -v server-axum-data:/data \
-  -e JWT_SECRET="$(openssl rand -hex 32)" server-axum:1.0.0
+  -e JWT_SECRET="$(openssl rand -hex 32)" server-axum:1.1.0
 ```
 
 Or with Rust 1.100 or newer and a C compiler:
@@ -49,7 +49,7 @@ the central plugin routes.
 | [Data Model](wiki/information/data-model.md) | Every table |
 | [Artifact Upload](wiki/security/artifact-upload.md) | How uploads are kept safe |
 | [Fetching External Sources](wiki/security/external-fetch.md) | How outgoing requests are kept safe |
-| [Changelog of 1.0.0](wiki/logs/1/0/0/CHANGELOG.md) | What changed, and how to upgrade |
+| [Changelog of 1.1.0](wiki/logs/1/1/0/CHANGELOG.md) | What changed, and how to upgrade |
 
 Skills for using the server, each complete in one file:
 

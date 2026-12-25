@@ -7,6 +7,7 @@ pub mod ids;
 pub mod js;
 pub mod logger;
 pub mod net;
+pub mod rate_limit;
 pub mod vectors;
 pub mod version;
 pub mod writable;

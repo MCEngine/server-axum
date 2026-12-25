@@ -23,11 +23,11 @@ async fn live() -> Response {
 async fn ready(State(app): State<AppState>) -> Response {
     let (status, name, check) = match app.db.ping().await {
         Ok(()) => (StatusCode::OK, "ready", json!({ "name": "database", "ok": true })),
-        Err(error) => (
-            StatusCode::SERVICE_UNAVAILABLE,
-            "not_ready",
-            json!({ "name": "database", "ok": false, "error": error.to_string() }),
-        ),
+        Err(error) => {
+            // Anybody may ask, and the message can name a host or a user.
+            app.logger.error("the database does not answer", json!({ "error": error.to_string() }));
+            (StatusCode::SERVICE_UNAVAILABLE, "not_ready", json!({ "name": "database", "ok": false }))
+        }
     };
     (status, Json(json!({ "status": name, "checks": [check] }))).into_response()
 }

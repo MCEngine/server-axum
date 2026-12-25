@@ -172,6 +172,11 @@ pub async fn find_session_by_refresh_hash(db: &Db, hash: &str) -> Result<Option<
     db.fetch_optional(sql(SESSION).push(" where refresh_token_hash = ?").bind(hash)).await
 }
 
+/// The session whose token was replaced by the last refresh.
+pub async fn find_session_by_previous_hash(db: &Db, hash: &str) -> Result<Option<SessionRecord>, Error> {
+    db.fetch_optional(sql(SESSION).push(" where previous_refresh_token_hash = ?").bind(hash)).await
+}
+
 pub async fn find_session(db: &Db, id: &str) -> Result<Option<SessionRecord>, Error> {
     db.fetch_optional(sql(SESSION).push(" where id = ?").bind(id)).await
 }
@@ -193,6 +198,7 @@ pub async fn rotate_session(
 ) -> Result<u64, Error> {
     let open = sql("id = ? and refresh_token_hash = ? and revoked_at is null").bind(id).bind(used_hash);
     let session = update("sessions", open).set("refresh_token_hash", next_hash);
+    let session = session.set("previous_refresh_token_hash", used_hash);
     db.execute(session.set("last_used_at", at).set("expires_at", expires_at)).await
 }
 
@@ -200,8 +206,8 @@ pub async fn revoke_session(db: &Db, id: &str, at: Timestamp) -> Result<(), Erro
     db.execute(update("sessions", sql("id = ?").bind(id)).set("revoked_at", at)).await.map(drop)
 }
 
-pub async fn revoke_all_sessions(db: &Db, account_id: &str, at: Timestamp) -> Result<(), Error> {
-    let open = sql("account_id = ? and revoked_at is null").bind(account_id);
+pub async fn revoke_other_sessions(db: &Db, account_id: &str, kept_id: &str, at: Timestamp) -> Result<(), Error> {
+    let open = sql("account_id = ? and id <> ? and revoked_at is null").bind(account_id).bind(kept_id);
     db.execute(update("sessions", open).set("revoked_at", at)).await.map(drop)
 }
 

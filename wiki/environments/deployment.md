@@ -34,8 +34,25 @@ docker run -d --name server-axum -p 3000:3000 -v server-axum-data:/data \
   -e JWT_SECRET \
   -e DATABASE_PROVIDER=postgresql \
   -e DATABASE_URL=postgres://mcpm:secret@db:5432/mcpm \
-  server-axum:1.0.0
+  server-axum:1.1.0
 ```
+
+### A Database on Another Machine
+
+Without a word about it, the connection is encrypted when the database can do it, and **nobody checks that it is the
+right database**. The server logs a warning at start. Add to `DATABASE_URL`:
+
+| Database | Add | Certificate of a private authority |
+|---|---|---|
+| PostgreSQL | `?sslmode=verify-full` | `&sslrootcert=/path/ca.pem` |
+| MySQL, MariaDB | `?ssl-mode=VERIFY_IDENTITY` | `&ssl-ca=/path/ca.pem` |
+
+`sslmode=require` and `ssl-mode=REQUIRED` encrypt always but check no certificate. In a private network you trust,
+such as the one between two containers, `sslmode=prefer` or `ssl-mode=PREFERRED` ends the warning.
+
+The key exchange is post-quantum (X25519MLKEM768) when the database runs on OpenSSL 3.5 or newer; otherwise it is
+X25519. The server does not send a MySQL password over a connection without TLS. An account with
+`caching_sha2_password`, the default of MySQL 8, needs TLS then.
 
 ## Migrations
 
@@ -64,11 +81,19 @@ the first process of the container and gets the signal itself.
 
 ## Behind a Proxy
 
-- **HTTPS ends at the proxy.** The server speaks plain HTTP/1.1.
+- **HTTPS ends at the proxy.** The server speaks plain HTTP/1.1. Turn on TLS 1.3 with the group `X25519MLKEM768`, so
+  that recorded traffic stays secret from a later quantum computer. nginx and HAProxy have it with OpenSSL 3.5, Caddy
+  and Cloudflare by default.
+- **Do not open the port of the server itself to the internet.** The server gives a body 30 seconds and one more for
+  each megabyte, but it has no limit for a client that sends its headers slowly or opens thousands of connections.
+  The proxy has to end those.
 - **Paths go through unchanged.** Signed central requests cover the path and the query.
-- **`X-Forwarded-For` is set by the proxy, not passed on.** The server takes the first address in it for sessions
-  and the audit log.
-- **Large bodies.** Allow the largest jar, and `MCCENTRAL_WORLD_BUNDLE_MAX_MB` for MCRealm.
+- **`TRUSTED_PROXY_HOPS` is the number of proxies that append to `X-Forwarded-For`**, usually 1, and 2 with a CDN in
+  front of your own proxy. The server counts from the right, so it does not matter what a client writes into the
+  header itself. The address is used for sessions, the audit log and the limit on logins. With the default of 0
+  every client behind the proxy counts as one, and they share that limit.
+- **Large bodies.** Allow the largest jar, 64 MB for the central plugin routes, and `MCCENTRAL_WORLD_BUNDLE_MAX_MB` for
+  MCRealm.
 
 ### One Origin for the Panel
 
@@ -81,9 +106,11 @@ The image of the panel serves the panel and passes `/api` on:
 ```yaml
 services:
   server:
-    image: server-axum:1.0.0
+    image: server-axum:1.1.0
     environment:
       JWT_SECRET: ${JWT_SECRET:?set me}
+      TRUSTED_PROXY_HOPS: 1
+      # NODE_ENV: development   # only to try the panel without HTTPS
     volumes:
       - server-axum-data:/data
 

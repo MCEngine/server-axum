@@ -18,7 +18,7 @@ async fn save(server: &TestServer, path: &str, progress: Value) {
 }
 
 every_database! {
-    async fn a_write_replaces_every_record_of_its_account(server: TestServer) {
+    async fn a_write_is_merged_and_drops_no_record(server: TestServer) {
         assert_eq!(read(&server, PROGRESS).await, json!({ "progress": [] }));
         let first = json!([
             { "achievementId": "first_steps", "tier": 1, "unlockedAt": 1_735_000_000_123_i64 },
@@ -29,12 +29,20 @@ every_database! {
 
         let clan = json!([{ "achievementId": "miner", "tier": 3, "unlockedAt": 0 }]);
         save(&server, CLAN, clan.clone()).await;
-        let second = json!([{ "achievementId": "miner", "tier": 2, "unlockedAt": 1_735_000_000_456_i64 }]);
-        save(&server, PROGRESS, second.clone()).await;
-        assert_eq!(read(&server, PROGRESS).await["progress"], second);
+        // Another server knows an older tier, a later moment, or only its own achievement.
+        save(&server, PROGRESS, json!([{ "achievementId": "miner", "tier": 2, "unlockedAt": 456 }])).await;
+        save(&server, PROGRESS, json!([
+            { "achievementId": "miner", "tier": 1, "unlockedAt": 789 },
+            { "achievementId": "first_steps", "tier": 0, "unlockedAt": null },
+        ])).await;
+        let merged = json!([
+            { "achievementId": "first_steps", "tier": 1, "unlockedAt": 1_735_000_000_123_i64 },
+            { "achievementId": "miner", "tier": 2, "unlockedAt": 456 },
+        ]);
+        assert_eq!(read(&server, PROGRESS).await["progress"], merged);
         assert_eq!(read(&server, CLAN).await["progress"], clan);
         save(&server, PROGRESS, json!([])).await;
-        assert_eq!(read(&server, PROGRESS).await["progress"], json!([]));
+        assert_eq!(read(&server, PROGRESS).await["progress"], merged);
     }
 
     async fn writes_at_the_same_time_take_turns(server: TestServer) {
@@ -46,9 +54,7 @@ every_database! {
             ])
         };
         join_all((1..=6).map(|tier| save(&server, PROGRESS, version(tier)))).await;
-        // One of them, whole.
-        let stored = read(&server, PROGRESS).await["progress"].clone();
-        assert_eq!(stored, version(stored[0]["tier"].as_i64().unwrap()));
+        assert_eq!(read(&server, PROGRESS).await["progress"], version(6));
     }
 }
 

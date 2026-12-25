@@ -51,12 +51,9 @@ fn is_private_v4(address: Ipv4Addr) -> bool {
     }
 }
 
+/// Only `2000::/3` is handed out for the public internet.
 fn is_private_v6(address: Ipv6Addr) -> bool {
-    address.is_unspecified()
-        || address.is_loopback()
-        || address.is_unicast_link_local()
-        || address.is_unique_local()
-        || address.is_multicast()
+    address.segments()[0] & 0xe000 != 0x2000
 }
 
 /// Why a URL will not be fetched; the message is safe to show the caller.
@@ -245,6 +242,10 @@ mod tests {
             "::ffff:7f00:1",
             "64:ff9b::a9fe:a9fe",
             "2002:a00:1::1",
+            "64:ff9b:1::a00:1",
+            "fec0::1",
+            "::10.0.0.1",
+            "ff02::1",
         ] {
             assert!(is_private_address(address.parse().unwrap()), "{address}");
         }

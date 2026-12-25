@@ -7,7 +7,12 @@ use server_axum::db::sql;
 use crate::support::database::every_database;
 use crate::support::server::{Person, TestServer};
 
-const AUTHORS: &[(&str, &str)] = &[("NEWS_AUTHORS", "editor,second")];
+/// The server started again with `editor` and `second` on the list of authors.
+async fn with_authors(server: TestServer) -> (TestServer, Person, Person) {
+    let (editor, second) = (server.register("editor").await, server.register("second").await);
+    let list = format!("{},{}", editor.id, second.id);
+    (server.restarted(&[("NEWS_AUTHORS", &list)]), editor, second)
+}
 
 fn article(n: usize) -> Value {
     json!({
@@ -25,7 +30,7 @@ async fn publish(server: &TestServer, author: &Person, n: usize) -> String {
 
 #[tokio::test]
 async fn refuses_an_account_that_is_not_on_the_list() {
-    let server = TestServer::with(AUTHORS).await;
+    let (server, ..) = with_authors(TestServer::with(&[]).await).await;
     let stranger = server.register("stranger").await;
     // The body is not looked at first, or a stranger would learn what one looks like.
     server.post("/api/v1/news").by(&stranger).json(json!({})).expect_error(403, "not_a_news_author").await;
@@ -41,8 +46,7 @@ async fn refuses_everyone_when_the_list_is_empty() {
 
 #[tokio::test]
 async fn stores_what_an_author_wrote() {
-    let server = TestServer::with(AUTHORS).await;
-    let editor = server.register("editor").await;
+    let (server, editor, _) = with_authors(TestServer::with(&[]).await).await;
     let created = server.post("/api/v1/news").by(&editor).json(article(1)).expect(201).await;
     assert_eq!(created["body"], "# Release 1\n\nIt **shipped**.");
     assert_eq!(created["hidden"], false);
@@ -53,8 +57,7 @@ async fn stores_what_an_author_wrote() {
 
 #[tokio::test]
 async fn names_every_field_that_is_wrong() {
-    let server = TestServer::with(AUTHORS).await;
-    let editor = server.register("editor").await;
+    let (server, editor, _) = with_authors(TestServer::with(&[]).await).await;
     let body = json!({ "title": "  ", "summary": 1 });
     let error = server.post("/api/v1/news").by(&editor).json(body).expect_error(400, "validation_failed").await;
     let issues = json!([
@@ -68,8 +71,7 @@ async fn names_every_field_that_is_wrong() {
 
 #[tokio::test]
 async fn pages_ten_at_a_time_with_the_newest_first() {
-    let server = TestServer::with(AUTHORS).await;
-    let editor = server.register("editor").await;
+    let (server, editor, _) = with_authors(TestServer::with(&[]).await).await;
     for n in 1..=12 {
         publish(&server, &editor, n).await;
         // Ids sort by the wall clock, and two in one millisecond sort by chance.
@@ -88,8 +90,7 @@ async fn pages_ten_at_a_time_with_the_newest_first() {
 
 every_database! {
     async fn shows_a_hidden_item_only_to_its_author_and_the_list(server: TestServer) {
-        let server = server.restarted(AUTHORS);
-        let editor = server.register("editor").await;
+        let (server, editor, _) = with_authors(server).await;
         let stranger = server.register("stranger").await;
         let path = publish(&server, &editor, 1).await;
         server.patch(&path).by(&editor).json(json!({ "hidden": true })).expect(200).await;
@@ -106,8 +107,7 @@ every_database! {
     }
 
     async fn is_its_authors_to_edit_hide_show_and_delete(server: TestServer) {
-        let server = server.restarted(AUTHORS);
-        let editor = server.register("editor").await;
+        let (server, editor, _) = with_authors(server).await;
         let path = publish(&server, &editor, 1).await;
 
         let edited = server.patch(&path).by(&editor).json(json!({ "title": "Corrected" })).expect(200).await;
@@ -134,19 +134,30 @@ every_database! {
 }
 
 #[tokio::test]
-async fn refuses_another_author() {
-    let server = TestServer::with(AUTHORS).await;
-    let (editor, second) = (server.register("editor").await, server.register("second").await);
+async fn another_author_can_only_hide_an_item() {
+    let (server, editor, second) = with_authors(TestServer::with(&[]).await).await;
     let path = publish(&server, &editor, 1).await;
     server.patch(&path).by(&second).json(json!({ "title": "x" })).expect_error(403, "not_the_author").await;
     server.delete(&path).by(&second).expect_error(403, "not_the_author").await;
+    let both = json!({ "title": "x", "hidden": true });
+    server.patch(&path).by(&second).json(both).expect_error(403, "not_the_author").await;
+    server.patch(&path).by(&second).json(json!({ "hidden": true })).expect(200).await;
+    server.patch(&path).by(&second).json(json!({ "hidden": false })).expect_error(403, "not_the_author").await;
+}
+
+#[tokio::test]
+async fn an_author_off_the_list_changes_nothing_any_more() {
+    let (server, editor, second) = with_authors(TestServer::with(&[]).await).await;
+    let path = publish(&server, &editor, 1).await;
+    let server = server.restarted(&[("NEWS_AUTHORS", &second.id)]);
+    server.patch(&path).by(&editor).json(json!({ "title": "x" })).expect_error(403, "not_a_news_author").await;
+    server.delete(&path).by(&editor).expect_error(403, "not_a_news_author").await;
 }
 
 every_database! {
     // A `text` column of MySQL holds 65,535 bytes, which is less than a body may be.
     async fn stores_the_longest_body(server: TestServer) {
-        let server = server.restarted(AUTHORS);
-        let editor = server.register("editor").await;
+        let (server, editor, _) = with_authors(server).await;
         let long = "é".repeat(100_000);
         let mut item = article(1);
         item["body"] = json!(long);

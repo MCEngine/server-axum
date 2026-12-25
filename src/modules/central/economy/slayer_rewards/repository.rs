@@ -7,6 +7,8 @@ use super::super::action::money;
 use crate::db::{Db, Error, insert, sql};
 use crate::util::clock::Timestamp;
 
+const KEPT_DAYS: i64 = 90;
+
 pub struct NewKill {
     pub player_uuid: String,
     pub mob_type: String,
@@ -39,6 +41,7 @@ pub struct Reward {
 }
 
 pub async fn log_kill(db: &Db, kill: NewKill, at: Timestamp) -> Result<(), Error> {
+    forget_old(db, "slayerrewards_kills", &kill.player_uuid, at).await?;
     let row = insert("slayerrewards_kills")
         .set("player_uuid", kill.player_uuid)
         .set("mob_type", kill.mob_type)
@@ -51,6 +54,7 @@ pub async fn log_kill(db: &Db, kill: NewKill, at: Timestamp) -> Result<(), Error
 }
 
 pub async fn log_reward(db: &Db, reward: Reward) -> Result<(), Error> {
+    forget_old(db, "slayerrewards_rewards", &reward.player_uuid, reward.created_at).await?;
     let row = insert("slayerrewards_rewards")
         .set("player_uuid", reward.player_uuid)
         .set("mob_type", reward.mob_type)
@@ -58,6 +62,12 @@ pub async fn log_reward(db: &Db, reward: Reward) -> Result<(), Error> {
         .set("amount", reward.amount)
         .set("created_at", reward.created_at);
     db.execute(row).await.map(drop)
+}
+
+/// Deletes the entries of a player that are older than `KEPT_DAYS`, so the table ends.
+async fn forget_old(db: &Db, table: &str, player: &str, at: Timestamp) -> Result<(), Error> {
+    let old = sql(format!("delete from {table} where player_uuid = ? and created_at < ?"));
+    db.execute(old.bind(player).bind(at.plus_days(-KEPT_DAYS))).await.map(drop)
 }
 
 /// The newest kills of a player.
