@@ -3,7 +3,7 @@ name: server-axum-run-server
 description: Lets an operator start the MCEngine central server with Docker or as a binary and set what it needs. Use it when installing, configuring, upgrading or checking a server-axum deployment, including turning on the central plugin routes.
 metadata:
   tags: agents/skill plugin/server-axum
-  updated: "2026-12-24"
+  updated: "2026-12-25"
 ---
 
 # Run the MCEngine Central Server
@@ -28,16 +28,18 @@ wrong variable. It does not read a `.env` file by itself.
 | Variable | Default | Meaning |
 |---|---|---|
 | `JWT_SECRET` | none, required | At least 32 characters. Signs access tokens. |
-| `NODE_ENV` | `development` (image: `production`) | Set `production` behind HTTPS. The sign-in cookie is then sent over HTTPS only. |
+| `NODE_ENV` | `production` | The sign-in cookie is sent over HTTPS only. Set `development` to try a panel on plain HTTP. |
+| `TRUSTED_PROXY_HOPS` | `0` | How many proxies append to `X-Forwarded-For`. Behind one proxy set `1`, or all clients share one limit on logins. |
+| `REGISTRATION_ENABLED` | `true` | `false` stops strangers from making accounts. |
 | `PORT` | `3000` | Listening port. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent`. |
 | `DATABASE_PROVIDER` | `sqlite` | `sqlite`, `postgresql`, `mysql` or `mariadb`. |
-| `DATABASE_URL` | `file:./dev.sqlite` (image: `file:/data/app.sqlite`) | For example `postgres://user:password@host:5432/dbname` or `mysql://user:password@host:3306/dbname`. |
+| `DATABASE_URL` | `file:./dev.sqlite` (image: `file:/data/app.sqlite`) | For example `postgres://user:password@host:5432/dbname` or `mysql://user:password@host:3306/dbname`. For a remote database add `?sslmode=verify-full` (PostgreSQL) or `?ssl-mode=VERIFY_IDENTITY` (MySQL, MariaDB). |
 | `STORAGE_DIR` | `./storage` (image: `/data/storage`) | Uploaded files. Must be writable. |
-| `MCCENTRAL_SERVER_API_KEY` | unset | At least 16 characters. Without it every central plugin route answers 404. |
-| `MCCENTRAL_RATE_LIMIT_PER_MINUTE` | `1200` | Central requests of one caller in a minute. |
+| `MCCENTRAL_SERVER_API_KEY` | unset | At least 32 characters. The master key, which opens every central plugin route. Without it only issued keys do. |
+| `MCCENTRAL_RATE_LIMIT_PER_MINUTE` | `60` | Questions to the central brain and log searches of one key in a minute. Nothing else is counted. |
 | `MCCENTRAL_WORLD_BUNDLE_MAX_MB` | `1024` | Largest MCRealm world upload. |
-| `NEWS_AUTHORS` | empty | Comma separated handles that may write news. |
+| `NEWS_AUTHORS` | empty | Comma separated ids of the accounts that may write news. `GET /api/v1/accounts/{handle}` shows an id. |
 | `DEMO_ACCOUNT_ENABLED` | `false` | A shared public login. Keep `false` on any real deployment. |
 
 ## Steps
@@ -78,7 +80,9 @@ unless `DATABASE_URL` and `STORAGE_DIR` say otherwise.
 
 - End TLS in front of the server. Keys and passwords travel in requests.
 - The proxy must not rewrite paths, or signed central requests fail.
-- Let the proxy set `X-Forwarded-For` itself and drop the one of the client. The server believes it.
+- Set `TRUSTED_PROXY_HOPS` to the number of proxies. What a client writes into `X-Forwarded-For` is then ignored.
+- Do not open the port of the server to the internet. The proxy ends slow and idle connections, the server does not.
+- Allow bodies of 64 MB for the central plugin routes.
 - There is no CORS layer. Serve a web panel from the same origin and proxy `/api` to this server.
 - Run one instance. Uploads on disk, rate limits and replay protection are not shared.
 
@@ -103,4 +107,5 @@ curl -i http://localhost:3000/health/ready  # 200, the database answers
 curl -i -H "Authorization: Bearer $MCCENTRAL_SERVER_API_KEY" http://localhost:3000/v1/professions
 ```
 
-The last one answers 200 and `[]` on a new server. A 404 means `MCCENTRAL_SERVER_API_KEY` is not set.
+The last one answers 200 and `[]` on a new server. A 401 means `MCCENTRAL_SERVER_API_KEY` is another one or
+not set.

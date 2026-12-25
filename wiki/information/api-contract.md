@@ -10,7 +10,7 @@ second API with keys of its own: [Central Plugin API](central-api.md).
 
 - Bodies are JSON in UTF-8 with `Content-Type: application/json`, except uploads and downloads. Names in a request are
   camelCase and names in an answer are snake_case.
-- A JSON body has at most 1 MB. A compressed body is not accepted.
+- A JSON body has at most 1 MB, and about half a minute to arrive. A compressed body is not accepted.
 - Paths are case-sensitive. A slash at the end does not matter. `HEAD` works wherever `GET` does.
 - A JSON answer has an `ETag`. A request with a matching `If-None-Match` answers `304`.
 - Every answer has an `X-Request-Id`. A request may bring its own, of up to 128 letters, digits, dots, hyphens and
@@ -28,8 +28,9 @@ An access token is a JWT that lasts `ACCESS_TOKEN_TTL_SECONDS`, 15 minutes by de
 checked on every request, so signing out ends it at once.
 
 A refresh token arrives as the cookie `mcpm_refresh`, which only `/api/v1/auth` gets. Every refresh replaces it, and
-the token before it no longer works. A refresh token of a session that was revoked signs the account out everywhere,
-because somebody else may have it.
+the token before it no longer works. When a replaced token comes back more than 30 seconds later, two parties have it:
+the answer is `401 refresh_token_reused` and that session ends. The other devices stay signed in. Sooner it is only
+refused, because two tabs may refresh at once.
 
 An API token has scopes, and acts as the account that owns it. A token an organization owns acts for that
 organization, and still works when the person who made it leaves.
@@ -64,15 +65,18 @@ when a code has some.
 |---|---|
 | `400` | The request is malformed or a field is wrong: `validation_failed`, `malformed_json`, `incomplete_body`, `invalid_path_parameter`, and codes of single routes |
 | `401` | No credential, or one that is wrong, expired or revoked: `unauthorized` |
-| `403` | Not allowed: `missing_scope`, `session_required`, `insufficient_role` |
+| `403` | Not allowed: `missing_scope`, `session_required`, `insufficient_role`, `registration_closed`, `wrong_password` |
 | `404` | It does not exist, or the caller may not know that it does. A wrong path or method is `route_not_found` |
 | `409` | It is taken, already there, or cannot be changed yet |
 | `413` | The body or file is too large: `payload_too_large`, `file_too_large`, `source_too_large` |
 | `422` | The file is no acceptable jar |
+| `429` | Too many tries: `rate_limited`. `Retry-After` has the seconds to wait |
 | `500` | A fault of the server: `internal_error`, with `details.request_id` for the log |
 | `507` | The storage quota of the organization is used up: `quota_exceeded` |
 
-Nothing under `/api/v1` has a rate limit. Put one in the proxy when the server is public.
+One address may send 20 passwords in a minute, over registering, signing in and changing a password. IPv6 addresses
+count by their `/64` network. When too many people sign in at once, a login waits up to 10 seconds and is then refused
+the same way. Nothing else under `/api/v1` has a rate limit. Put one in the proxy when the server is public.
 
 ## Lists
 
@@ -84,38 +88,40 @@ The lists of products, news and audit events take `?limit=` and `?cursor=` and a
 
 | Method | Route | Auth | Notes |
 |---|---|---|---|
-| `POST` | `/auth/register` | none | `handle`, `displayName`, `email`, `password`, `deviceLabel?`. Creates a user and signs in: `201` with the body of a login |
+| `POST` | `/auth/register` | none | `handle`, `displayName`, `email`, `password`, `deviceLabel?`. Creates a user and signs in: `201` with the body of a login. `403 registration_closed` when the server takes no new accounts |
 | `POST` | `/auth/login` | none | `email`, `password`, `deviceLabel?`. `{access_token, expires_in, token_type}` and the refresh cookie. `401 invalid_credentials`, whether or not the address is known |
 | `POST` | `/auth/refresh` | refresh cookie | The same answer with a new cookie |
-| `POST` | `/auth/logout` | session | `204`. Ends this session |
+| `POST` | `/auth/logout` | none | `204`. Ends the session of the access token and that of the refresh cookie. One of the two is enough |
 | `GET` | `/me` | session | The own account |
+| `PUT` | `/me/password` | session | `currentPassword`, `newPassword`. `204`, and every other device is signed out. `403 wrong_password` |
 | `GET` | `/me/orgs` | session | The organizations the caller is in, with `role` |
 | `GET` | `/me/sessions` | session | The signed-in devices |
 | `DELETE` | `/me/sessions/{id}` | session | Signs one device out |
-| `GET`, `POST` | `/me/emails` | session | `POST` takes `email` and adds it unverified. `409 email_taken` |
+| `GET`, `POST` | `/me/emails` | session | `POST` takes `email` and adds it unverified. `409 email_taken`, or `too_many_emails` with 5 addresses |
 | `POST` | `/me/emails/{id}/primary` | session | `400 email_not_verified`: see below |
 | `DELETE` | `/me/emails/{id}` | session | `400 email_is_primary` for the primary address |
 | `GET` | `/me/audit` | session | The [audit events](#audit) of the own account |
 | `GET` | `/accounts/{handle}` | none | The public profile of a user or an organization |
-| `PATCH` | `/accounts/{handle}` | session, `admin` | `displayName`, `bio`, `avatarUrl`. `null` clears the last two |
+| `PATCH` | `/accounts/{handle}` | session, `admin` | `displayName`, `bio`, `avatarUrl`. `null` clears the last two. The avatar has an `https` address |
 | `PUT` | `/accounts/{handle}/handle` | session, `admin` | `handle`. `409 handle_taken`, `handle_reserved`, or `handle_cooldown` for 30 days after a change |
 
 A handle has up to 39 lower case letters, digits and hyphens, with no hyphen at an end and no two in a row. A password
 has 12 to 256 characters.
 
 Three things have tables but no routes yet: verifying an email address, resetting a password, and signing in through
-another provider. So an added address stays unverified and cannot become the primary one.
+another provider. So an added address stays unverified and cannot become the primary one. It also reserves nothing: whoever registers with
+it gets it, and it leaves the account that only added it.
 
 ## Organizations
 
 | Method | Route | Auth | Notes |
 |---|---|---|---|
-| `POST` | `/orgs` | session | `handle`, `displayName`. The caller becomes the owner |
+| `POST` | `/orgs` | session | `handle`, `displayName`. The caller becomes the owner. `409 too_many_orgs` when they own 5 already |
 | `GET` | `/orgs/{handle}/members` | session, member | |
 | `POST` | `/orgs/{handle}/members` | session, `admin` | `handle` of a user, and `role` |
 | `PATCH` | `/orgs/{handle}/members/{user_handle}` | session, `admin` | `role` |
-| `DELETE` | `/orgs/{handle}/members/{user_handle}` | session, `admin` | `400 cannot_remove_owner` for the owner |
-| `POST` | `/orgs/{handle}/transfer` | session, `owner` | `handle` of the member who becomes the owner |
+| `DELETE` | `/orgs/{handle}/members/{user_handle}` | session, `admin`, or the member | `400 cannot_remove_owner` for the owner. Everybody else may remove themselves |
+| `POST` | `/orgs/{handle}/transfer` | session, `owner` | `handle` of the member who becomes the owner. `409 too_many_orgs` when they own 5 already |
 | `GET` | `/orgs/{handle}/settings` | session, `admin` | Tier, storage quota, storage in use, largest file |
 | `GET` | `/orgs/{handle}/audit` | session, `admin` | The [audit events](#audit) of the organization |
 | `GET`, `POST` | `/orgs/{handle}/tokens` | session, `admin` | [Tokens](#tokens) the organization owns |
@@ -271,8 +277,8 @@ source is gone after a restart of the server; resolve it again. The limits and c
 | `GET` | `/news` | none | Newest first |
 | `GET` | `/news/{id}` | optional | |
 | `POST` | `/news` | session, in `NEWS_AUTHORS` | `title`, `summary`, `body`. `403 not_a_news_author` |
-| `PATCH` | `/news/{id}` | session, the author | `title`, `summary`, `body`, `hidden`. `403 not_the_author` |
-| `DELETE` | `/news/{id}` | session, the author | |
+| `PATCH` | `/news/{id}` | session, the author in `NEWS_AUTHORS` | `title`, `summary`, `body`, `hidden`. Others in `NEWS_AUTHORS` may send only `"hidden": true`. `403 not_a_news_author`, `not_the_author` |
+| `DELETE` | `/news/{id}` | session, the author in `NEWS_AUTHORS` | |
 
 `body` is Markdown and stored as written, so whoever shows it has to make it safe. A hidden article is not in the list
 and is `404`, except for its author and the others in `NEWS_AUTHORS`.

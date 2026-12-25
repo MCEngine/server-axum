@@ -12,7 +12,10 @@ source-paths:
   - src/storage/mod.rs
   - src/modules/auth/actor.rs
   - src/modules/product/jar.rs
-updated: 2026-12-24
+  - src/modules/central/guard.rs
+  - src/http/body.rs
+  - src/http/pipeline.rs
+updated: 2026-12-25
 ---
 
 # Security Invariants
@@ -31,7 +34,7 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
 * **The nine ordered upload checks live in `src/modules/product/jar.rs`.**
 * **`/sources/resolve` goes through the private-range check in `src/util/net.rs`**, which keeps
   it from being SSRF. The check runs on the address, on every redirect, and again on the
-  addresses the connection uses. The central brain uses the same check and follows no redirect.
+  addresses the connection uses. Of IPv6 only `2000::/3` is public. The central brain uses the same check and follows no redirect.
 
 ## Secrets
 
@@ -42,7 +45,8 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
 * Central API keys (`src/modules/central/keys/`) are ML-DSA-65 key pairs: only the public key
   is stored, `server-axum central-key create` prints the seed once, and every request is signed
   with a timestamp and a nonce that `replay_guard.rs` refuses to see twice. Verify the
-  signature before admitting the nonce, so an unsigned request cannot burn one.
+  signature before admitting the nonce, so an unsigned request cannot burn one. Nonces are
+  lost at a restart, so a signature from before the start is refused.
 
 ## Sign-in
 
@@ -51,6 +55,14 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
   both return the same code and the same words.
 * **An access token being valid is not enough.** Every request re-checks that the session it
   names is still live, so signing out takes effect before the JWT expires.
+
+* **Every route that hashes a password takes from `sign_ins` first** (`limit_sign_ins` in
+  `src/modules/auth/routes.rs`). A hash costs memory and time, so the limit comes before it.
+* **A replaced refresh token that comes back late ends its own session, never the others.**
+  Otherwise an old cookie signs the owner out everywhere.
+* **News authors are account ids, not handles.** A handle that was given up is free for anybody.
+* **A client address comes from `X-Forwarded-For` only as far as `TRUSTED_PROXY_HOPS` goes**,
+  counted from the right.
 
 ## Guards
 
@@ -61,6 +73,6 @@ one.
 
 `require_central_key` in `src/modules/central/guard.rs` guards the central plugin routes. The
 master key (`MCCENTRAL_SERVER_API_KEY`, bearer) opens every family; an issued key's signature
-opens only its scopes.
+opens only its scopes. It looks at the headers first: a body is read only for a key in force.
 Central bodies are read with `fields.strict()`, so unknown
 fields are refused; keep new central schemas on it.

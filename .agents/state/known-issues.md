@@ -3,7 +3,7 @@ name: Known Issues
 description: Known bugs, limitations, and technical debt currently present in the repository.
 tags:
   - agents/state
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Known Issues
@@ -38,11 +38,23 @@ updated: 2026-12-24
 - **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`. Mirrors are kept in memory and are gone after a restart.
 - **Evidence:** [[2026-12-24-rust-server]]
 
-## Sessions are not revoked when a refresh token is reused ^refresh-reuse
+## Email addresses are not proven ^unproven-email
 
-- **Where:** `src/modules/auth/`
-- **Symptom:** a rotated refresh token is refused, but its session stays. The refresh cookie always lasts 30 days, whatever the token lifetime is.
-- **Evidence:** [[2026-12-24-rust-server]]
+- **Where:** `src/modules/identity/`
+- **Symptom:** the server sends no mail. Somebody can register with the address of another person, who then cannot, and registering tells whether an address is taken. An added address reserves nothing, and 20 tries a minute and address slow a search down. A fix needs a way to send mail.
+- **Evidence:** [[2026-12-25-account-security]]
+
+## Members of an organization are added without being asked ^org-consent
+
+- **Where:** `src/modules/identity/`
+- **Symptom:** an admin can add any user. The user can leave again. A fix is an invitation that the panel shows.
+- **Evidence:** [[2026-12-25-account-security]]
+
+## Slow connections are not ended ^slow-connections
+
+- **Where:** `src/main.rs`, `src/http/multipart.rs`
+- **Symptom:** a JSON body has a time limit. The headers of a request, the number of connections and an upload of a signed-in user have none. `axum::serve` offers no setting for it, so the proxy does it.
+- **Evidence:** `wiki/environments/deployment.md`
 
 ## Unlisted products open to every read token ^unlisted
 
