@@ -45,7 +45,7 @@ pub async fn require_central_key(
     State((app, scope)): State<(AppState, CentralScope)>,
     context: RequestContext,
     body: JsonBody,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Result<Response> {
     let presented = PresentedRequest {
@@ -62,6 +62,7 @@ pub async fn require_central_key(
         return Err(Error::forbidden("scope_denied", message).with(json!({ "scope": scope.name() })));
     }
     app.central.limiter.take(&caller.id, app.now()).map_err(Error::too_many_requests)?;
+    request.extensions_mut().insert(caller);
     Ok(next.run(request).await)
 }
 

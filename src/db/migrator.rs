@@ -44,6 +44,7 @@ migrations![
     "022-central-long-texts",
     "023-economy-operations",
     "024-backpack-lock",
+    "025-mclog-created-index",
     "027-skill-codes",
 ];
 

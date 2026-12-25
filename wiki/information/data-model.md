@@ -286,7 +286,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcmembership_archived` | counted `id` | Where an archived membership goes |
 | `mcagentschat_sessions` | `session_id` | `turns` is a JSON list |
 | `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is text, as the plugin wrote it |
-| `mclog_logs` | counted `id` | |
+| `mclog_logs` | counted `id` | Kept until the plugin asks to delete the entries before a moment |
 | `mclog_embeddings` | (`log_id`, `model_name`) | Goes with the entry. `embedding` is a JSON list. The server compares vectors itself, so no database needs a type for them |
 
 ### MCStory

@@ -12,7 +12,7 @@ source-paths:
   - src/storage/mod.rs
   - src/modules/auth/actor.rs
   - src/modules/product/jar.rs
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Security Invariants
@@ -43,6 +43,9 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
   is stored, `server-axum central-key create` prints the seed once, and every request is signed
   with a timestamp and a nonce that `replay_guard.rs` refuses to see twice. Verify the
   signature before admitting the nonce, so an unsigned request cannot burn one.
+
+* **The scope of a family opens that family only.** The brain runs under `mcagents` and reads the
+  log of MCLog only for a caller whose key also has `mclog`.
 
 ## Sign-in
 

@@ -219,8 +219,8 @@ data folder. The project id is in the body or the query and not in the path, bec
 
 ## MCLog
 
-Under `/api/mclog`. One log for the whole network. A search ranks every entry that was embedded with the same model by
-cosine similarity. Model names are stored in lower case.
+Under `/api/mclog`. One log for the whole network. A search ranks the newest 5000 entries that were embedded with the same
+model by cosine similarity. Model names are stored in lower case.
 
 | Method | Path | Body or query | Answer |
 |---|---|---|---|
@@ -229,6 +229,7 @@ cosine similarity. Model names are stored in lower case.
 | `GET` | `/logs/count` | | `{count}` |
 | `PUT` | `/logs/{id}/embeddings` | `{model_name, embedding}`, a list of 1 to 8192 numbers | `204`; `404 log_not_found` |
 | `POST` | `/logs/search` | `{model_name, embedding, limit?}` with `limit` 1 to 100, default 10 | `{matches: [{id, contents, created_at, similarity}]}`, best first |
+| `POST` | `/logs/prune` | `{before}`, in milliseconds since 1970 | `{deleted}`: how many older entries were deleted |
 
 ## MCStory
 
@@ -418,17 +419,21 @@ server, for what one game server cannot know. That agent has two tools:
 
 | Tool | What it does |
 |---|---|
-| `search_knowledge` | Ranks the knowledge pages below and the log of [MCLog](#mclog) by their closeness to the question |
+| `search_knowledge` | Ranks the knowledge pages below by their closeness to the question, and with `include_logs` the log of [MCLog](#mclog) too |
 | `web_search` | Asks the model again with the web search of OpenRouter, and keeps the pages it names |
 
 **The key of the caller pays.** Every call to the AI API uses the `token` of the request. The server never stores it.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `POST` | `/api/mcagents/ask_global` | `{question, token, model?, api_url?}` | `{answer, sources: [{type, title, ref}], model, steps, total_tokens}` |
+| `POST` | `/api/mcagents/ask_global` | `{question, token, model?, api_url?, include_logs?}` | `{answer, sources: [{type, title, ref}], model, steps, total_tokens}` |
 | `POST` | `/api/mcagents/knowledge` | `{title, content, source?, token, api_url?}` | `201` and the page; embedded once with the key of the caller |
 | `GET` | `/api/mcagents/knowledge` | `?limit` (1 to 500, default 50) | `{knowledge}`, newest first |
 | `DELETE` | `/api/mcagents/knowledge/{id}` | | `204` |
+
+The log holds what players wrote, so it is read only when `include_logs` is `true` **and** the key has the scope
+`mclog`. Without the scope the field does nothing. One round runs at most 4 tool calls, and an answer of the AI API has
+at most 8 MB.
 
 `model` and the number of rounds have defaults in [Environment Variables](../environments/env.md#central-plugin-api).
 `api_url` names another OpenAI-compatible API for the key. Unless it is `CENTRAL_OPENROUTER_URL`, it must be `https` on

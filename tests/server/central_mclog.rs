@@ -42,6 +42,24 @@ every_database! {
         assert_eq!(count, json!({ "count": 2 }));
     }
 
+    async fn prunes_the_entries_before_a_moment(server: TestServer) {
+        add(&server, "old").await;
+        let embedding = json!({ "model_name": "m", "embedding": [1] });
+        server.put("/api/mclog/logs/1/embeddings").with_master_key().json(embedding).expect(204).await;
+        server.clock.set(server.state.now().plus_days(1));
+        let newer = add(&server, "new").await;
+        let prune = |before: Value| {
+            server.post("/api/mclog/logs/prune").with_master_key().json(json!({ "before": before }))
+        };
+        // The second entry was made at this moment, and not before it.
+        let moment = json!(1_767_225_600_000_i64 + 86_400_000);
+        assert_eq!(prune(moment.clone()).expect(200).await, json!({ "deleted": 1 }));
+        assert_eq!(prune(moment).expect(200).await, json!({ "deleted": 0 }));
+        prune(json!("yesterday")).expect_error(400, "validation_failed").await;
+        let left = server.get("/api/mclog/logs").with_master_key().expect(200).await;
+        assert_eq!(left, json!({ "logs": [newer] }));
+    }
+
     async fn stores_the_longest_entry_and_embedding(server: TestServer) {
         // Both are longer than a MySQL `text`.
         add(&server, &"x".repeat(100_000)).await;
