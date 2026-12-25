@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use super::access_routes::{AccessPlace, Place, access_routes};
 use super::accounts::{self, PageLimits};
 use super::chests::{self, Block};
-use super::contents::contents_body;
+use super::contents::contents;
 use super::path::PathNames;
 use super::worlds::{self, NewWorld};
 use super::{membership_routes, sessions};
@@ -95,10 +95,16 @@ async fn acquire_session(State(app): State<AppState>, path: PathNames, body: Jso
     let mut fields = body.fields();
     let server_id = uuid(fields.text("server_id")).required();
     let stale_seconds = fields.int("stale_seconds").min(1).max(3600).default(30);
+    let is_renewal = fields.boolean("renew").default(false);
     fields.strict();
     fields.finish()?;
 
-    let holder = sessions::acquire(&app.db, &path.account()?, &server_id, stale_seconds, app.now()).await?;
+    let (account, now) = (path.account()?, app.now());
+    if is_renewal {
+        let lock = sessions::renew(&app.db, &account, &server_id, now).await?.ok_or_else(sessions::session_lost)?;
+        return Ok(Json(json!({ "session": lock })));
+    }
+    let holder = sessions::acquire(&app.db, &account, &server_id, stale_seconds, now).await?;
     if holder.server_id != server_id {
         let details = json!({ "held_by": holder.server_id, "locked_at": holder.locked_at });
         return Err(Error::conflict("session_held", "Another server holds this account.").with(details));
@@ -176,13 +182,28 @@ async fn read_chest(State(app): State<AppState>, path: PathNames) -> Result<Json
 }
 
 async fn save_chest(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
-    let contents = contents_body(&body)?;
-    let chest = chests::put(&app.db, &block(&path)?, &contents, app.now()).await?;
+    let mut fields = body.fields();
+    let contents = contents(fields.text("contents")).required();
+    let server_id = uuid(fields.text("server_id")).nullish();
+    fields.strict();
+    fields.finish()?;
+    let chest = chests::put(&app.db, &block(&path)?, &contents, server_id.as_deref(), app.now()).await?;
     Ok(Json(json!({ "chest": chest })))
 }
 
-async fn delete_chest(State(app): State<AppState>, path: PathNames) -> Result<StatusCode> {
-    if chests::delete(&app.db, &block(&path)?).await? { Ok(StatusCode::NO_CONTENT) } else { Err(no_such_chest()) }
+async fn delete_chest(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let server_id = match body.value {
+        None => None,
+        Some(_) => {
+            let mut fields = body.fields();
+            let server_id = uuid(fields.text("server_id")).nullish();
+            fields.strict();
+            fields.finish()?;
+            server_id
+        }
+    };
+    let is_deleted = chests::delete(&app.db, &block(&path)?, server_id.as_deref(), app.now()).await?;
+    Ok(Json(json!({ "deleted": is_deleted })))
 }
 
 fn no_such_chest() -> Error {

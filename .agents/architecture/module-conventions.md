@@ -63,6 +63,7 @@ tx.commit().await?;
 - Rows are structs with `#[derive(Deserialize)]`, one field per selected column. A `bigint` is `i64`, a time is `Timestamp`, a column named `is_*` or `has_*` is `bool`, a JSON column is a `String` of JSON text. Bind JSON as `serde_json::Value`.
 - `db.execute` answers how many rows were found, not changed, on every provider. After `or_ignore` that number means nothing on MySQL.
 - SQLite has one connection. Inside a transaction every call goes to `tx`; a call to `db` waits for the transaction to end and fails after 30 seconds.
+- A family that keeps items guards each write with a lock the caller names: `universe/sessions.rs` for accounts, `mcbackpack/` for backpacks. Check it in the transaction of the write.
 - MySQL 8 ignores the references in the schema, so `on delete cascade` does nothing there. Delete the children in the service.
 - MySQL and MariaDB compare texts without case. Quote nothing and use no reserved word as an alias. Try every statement on all four.
 

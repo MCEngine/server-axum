@@ -29,6 +29,11 @@ async fn take_session(server: &TestServer, id: &str) -> Value {
     server.post(&path).with_master_key().json(json!({ "server_id": id })).expect(200).await
 }
 
+/// What a page write of `SERVER_A` sends.
+fn page(contents: &str) -> Value {
+    json!({ "contents": contents, "session": { "server_id": SERVER_A } })
+}
+
 /// The id of racer `n`.
 fn id(n: usize) -> String {
     format!("eeeeeeee-0000-0000-0000-{n:012}")
@@ -85,14 +90,55 @@ every_database! {
         assert_eq!(release(SERVER_B).await["released"], true);
     }
 
+    async fn renews_only_the_session_a_server_holds(server: TestServer) {
+        let path = format!("{ACCOUNT}/session");
+        let renew = |id: &str| {
+            let body = json!({ "server_id": id, "stale_seconds": 30, "renew": true });
+            server.post(&path).with_master_key().json(body)
+        };
+        renew(SERVER_A).expect_error(409, "session_lost").await;
+        take_session(&server, SERVER_A).await;
+        server.clock.set(server.state.now().plus_seconds(31));
+        assert_eq!(renew(SERVER_A).expect(200).await["session"]["locked_at"], "2026-01-01T00:00:31.000Z");
+        server.clock.set(server.state.now().plus_seconds(31));
+        // Stale, but nobody took it, and a renewal of another server does not take it either.
+        renew(SERVER_B).expect_error(409, "session_lost").await;
+        take_session(&server, SERVER_B).await;
+        renew(SERVER_A).expect_error(409, "session_lost").await;
+    }
+
+    async fn a_server_that_lost_the_session_overwrites_nothing(server: TestServer) {
+        take_session(&server, SERVER_A).await;
+        put(&server, &format!("{ACCOUNT}/inventory/1"), page("b2xk")).await;
+        // A stalls, B takes over and stores, then A wakes up and stores what it still has.
+        server.clock.set(server.state.now().plus_seconds(31));
+        take_session(&server, SERVER_B).await;
+        let by_b = json!({ "contents": "bmV3", "session": { "server_id": SERVER_B } });
+        put(&server, &format!("{ACCOUNT}/inventory/1"), by_b).await;
+        let late = json!({
+            "inventory": [{ "page_number": 1, "contents": "b2xk" }],
+            "equipment": "b2xk",
+            "session": { "server_id": SERVER_A, "release": true },
+        });
+        for (path, body) in [("snapshot", late), ("inventory/1", page("b2xk")), ("equipment", page("b2xk"))] {
+            let request = server.put(&format!("{ACCOUNT}/{path}")).with_master_key().json(body);
+            request.expect_error(409, "session_lost").await;
+        }
+        assert_eq!(get(&server, &format!("{ACCOUNT}/inventory/1")).await["page"]["contents"], "bmV3");
+        server.get(&format!("{ACCOUNT}/equipment")).with_master_key().expect(404).await;
+        let without = server.put(&format!("{ACCOUNT}/inventory/1")).with_master_key().json(json!({ "contents": "eA==" }));
+        without.expect_error(400, "validation_failed").await;
+    }
+
     async fn stores_inventory_and_ender_chest_pages_apart(server: TestServer) {
-        for (page, contents) in [
+        take_session(&server, SERVER_A).await;
+        for (path, contents) in [
             ("inventory/1", "aW52MQ=="),
             ("inventory/2", "aW52Mg=="),
             ("enderchest/1", "ZW5kMQ=="),
             ("inventory/1", "aW52MWI="),
         ] {
-            put(&server, &format!("{ACCOUNT}/{page}"), json!({ "contents": contents })).await;
+            put(&server, &format!("{ACCOUNT}/{path}"), page(contents)).await;
         }
         let at = "2026-01-01T00:00:00.000Z";
         let pages = json!({ "pages": [
@@ -104,9 +150,9 @@ every_database! {
         assert_eq!(ender["page"]["contents"], "ZW5kMQ==");
         let missing = server.get(&format!("{ACCOUNT}/enderchest/2")).with_master_key();
         missing.expect_error(404, "page_not_found").await;
-        for (page, contents) in [("inventory/0", "eA=="), ("inventory/1", "")] {
-            let refused = server.put(&format!("{ACCOUNT}/{page}")).with_master_key();
-            refused.json(json!({ "contents": contents })).expect(400).await;
+        for (path, contents) in [("inventory/0", "eA=="), ("inventory/1", "")] {
+            let refused = server.put(&format!("{ACCOUNT}/{path}")).with_master_key();
+            refused.json(page(contents)).expect(400).await;
         }
     }
 
@@ -119,7 +165,7 @@ every_database! {
             ],
             "equipment": "ZXF1aXA=",
             "enderchest": [{ "page_number": 1, "contents": "ZTE=" }],
-            "release_session": { "server_id": SERVER_A },
+            "session": { "server_id": SERVER_A, "release": true },
         });
         put(&server, &format!("{ACCOUNT}/snapshot"), snapshot).await;
         let equipment = get(&server, &format!("{ACCOUNT}/equipment")).await;
@@ -130,8 +176,12 @@ every_database! {
     }
 
     async fn accepts_a_snapshot_larger_than_the_general_body_limit(server: TestServer) {
+        take_session(&server, SERVER_A).await;
         let big = "A".repeat(1_500_000);
-        let snapshot = json!({ "inventory": [{ "page_number": 1, "contents": big }] });
+        let snapshot = json!({
+            "inventory": [{ "page_number": 1, "contents": big }],
+            "session": { "server_id": SERVER_A },
+        });
         put(&server, &format!("{ACCOUNT}/snapshot"), snapshot).await;
         assert_eq!(get(&server, &format!("{ACCOUNT}/inventory/1")).await["page"]["contents"], big);
     }
@@ -150,7 +200,10 @@ every_database! {
         let chest = |x: i64| format!("{BASE}/worlds/{WORLD}/chests/{x}/64/-5");
         put(&server, &chest(10), json!({ "contents": "bGVmdA==" })).await;
         put(&server, &chest(11), json!({ "contents": "cmlnaHQ=" })).await;
-        server.delete(&chest(10)).with_master_key().expect(204).await;
+        let delete = |body| server.delete(&chest(10)).with_master_key().json(body).expect(200);
+        assert_eq!(delete(json!({ "server_id": SERVER_A })).await, json!({ "deleted": true }));
+        assert_eq!(delete(json!({})).await, json!({ "deleted": false }));
+        server.delete(&chest(10)).with_master_key().expect(200).await;
         server.get(&chest(10)).with_master_key().expect_error(404, "chest_not_found").await;
         assert_eq!(get(&server, &chest(11)).await["chest"]["contents"], "cmlnaHQ=");
 
@@ -201,10 +254,11 @@ every_database! {
         join_all((0..RACERS).map(ask)).await;
     }
 
-    async fn saves_the_pages_of_one_new_account_at_once(server: TestServer) {
+    async fn saves_the_pages_of_one_account_at_once(server: TestServer) {
+        take_session(&server, SERVER_A).await;
         let save = |n| {
             let request = server.put(&format!("{ACCOUNT}/inventory/{}", n % 4 + 1)).with_master_key();
-            request.json(json!({ "contents": "eA==" })).expect(200)
+            request.json(page("eA==")).expect(200)
         };
         join_all((0..RACERS).map(save)).await;
         let pages = get(&server, &format!("{ACCOUNT}/inventory")).await;

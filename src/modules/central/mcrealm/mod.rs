@@ -11,6 +11,8 @@ mod routes;
 
 use axum::Router;
 
+pub use instances::leases;
+
 use super::universe;
 use crate::state::AppState;
 

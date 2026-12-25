@@ -14,6 +14,7 @@ related:
 
 - MCBackpack: two servers could open one backpack and take its items twice. Contents need a lock now (migration 024).
 - MCEconomy: a wallet was written as a whole, which duplicated money. `change_balances` replaces `set_wallet` and `insert_log` (migration 023). Entries of MCEconomySlayerRewards are kept for 90 days.
+- MCMultiverse and MCRealm: a stalled server wrote old inventories over new ones. Each write needs the session now, `renew` never takes one over, and a chest needs the lease of its world. Contents may have 16000000 characters, because a refused save is an old inventory that comes back.
 
 ## Verification
 

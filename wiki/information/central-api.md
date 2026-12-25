@@ -245,7 +245,7 @@ An achievement key has up to 64 lower case letters, digits and underscores, and 
 
 Under `/api/mcmultiverse` and `/api/mcrealm`. A network runs one of the two plugins. MCMultiverse keeps the inventory,
 the ender chest and the equipment of an account the same in every world. MCRealm keeps them for each realm, so nothing
-crosses from one realm to another. `contents` is Base64 of at most 4000000 characters, stored as given.
+crosses from one realm to another. `contents` is Base64 of at most 16000000 characters, stored as given.
 
 Routes on both prefixes:
 
@@ -254,7 +254,7 @@ Routes on both prefixes:
 | `PUT` | `/accounts/{type}/{uuid}` | | `201 {account}` when created with one inventory page and one ender chest page, `200` when present |
 | `GET` | `/accounts/{type}/{uuid}` | | `{account}` with `inventory_page_limit` and `enderchest_page_limit`; `404 account_not_found` |
 | `PATCH` | `/accounts/{type}/{uuid}/property` | `{inventory_page_limit?, enderchest_page_limit?}`, each 1 to 1000 | `{account}`; `404 account_not_found` |
-| `POST` | `/accounts/{type}/{uuid}/session` | `{server_id, stale_seconds?}` (1 to 3600, default 30) | `{session}` when free, held by this server, or older than `stale_seconds`; `409 session_held` with `held_by` and `locked_at` otherwise |
+| `POST` | `/accounts/{type}/{uuid}/session` | `{server_id, stale_seconds?, renew?}` (1 to 3600, default 30) | `{session}` when free, held by this server, or older than `stale_seconds`; `409 session_held` with `held_by` and `locked_at` otherwise. With `renew: true` it only refreshes an own lock, or `409 session_lost` |
 | `DELETE` | `/accounts/{type}/{uuid}/session` | `{server_id}` | `{released}`; only the holder releases |
 | `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/membership` | `PUT`: `{membership_type, expires_at?}` (ISO 8601 with an offset, `null` for never) | `{membership}` with `active`; `PUT` creates the account; `GET` is `404 membership_not_found` when none; `DELETE` answers `{cleared}` |
 | `GET` | `/worlds` | | `{worlds}` by name |
@@ -263,7 +263,7 @@ Routes on both prefixes:
 | `POST` | `/worlds/{world_id}/open`, `/worlds/{world_id}/close` | | `{world}`; `404 world_not_found`. Closing keeps every row |
 | `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
-| `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found` |
+| `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. `409 world_leased_elsewhere` when another [instance](#instances) has the world loaded |
 
 A rule is `{rule: "require", membership_type}`, or `{rule: "allow", account_type, account_uuid}`, or the same with
 `"deny"`. The check goes in this order:
@@ -282,11 +282,15 @@ Page routes, under `/api/mcmultiverse/accounts/{type}/{uuid}` and
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `GET` | `/inventory`, `/enderchest` | | `{pages}` by page number |
-| `GET` / `PUT` | `/inventory/{page}`, `/enderchest/{page}` | `PUT`: `{contents}`; page 1 to 1000 | `{page}`; `404 page_not_found` |
-| `GET` / `PUT` | `/equipment` | `PUT`: `{contents}` | `{equipment}`; `404 equipment_not_found` |
-| `PUT` | `/snapshot` | `{inventory: [{page_number, contents}], equipment, enderchest: [...], release_session: {server_id}?}` | `{saved: true}`; every write and the release in one transaction |
+| `GET` / `PUT` | `/inventory/{page}`, `/enderchest/{page}` | `PUT`: `{contents, session}`; page 1 to 1000 | `{page}`; `404 page_not_found` |
+| `GET` / `PUT` | `/equipment` | `PUT`: `{contents, session}` | `{equipment}`; `404 equipment_not_found` |
+| `PUT` | `/snapshot` | `{inventory: [{page_number, contents}], equipment, enderchest: [...], session}` | `{saved: true}`; every write and the release in one transaction |
 
-A page write creates the account when it is missing. Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
+Every write names its `session`: `{server_id, release?}`. The server must hold the session of the account, or the answer
+is `409 session_lost` and nothing is written. `release: true` ends the session with the write. So a game server that
+stalled and lost a player cannot write old items over new ones. `server_id` is a UUID the game server makes at each
+start. Something that changes the pages of an account that is offline takes the session first.
+ Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
 
 MCRealm only:
 

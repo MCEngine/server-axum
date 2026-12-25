@@ -84,6 +84,17 @@ async fn placement(server: &TestServer, world: &str) -> Value {
     get(server, &format!("{BASE}/worlds/{world}/placement")).await["placement"].clone()
 }
 
+/// Instance `A` takes the session of the player, which every save of the items needs.
+async fn take_session(server: &TestServer) {
+    let path = format!("{BASE}/accounts/player/{PLAYER}/session");
+    post(server, &path, json!({ "server_id": A })).expect(200).await;
+}
+
+/// What a page write of `A` sends.
+fn page(contents: &str) -> Value {
+    json!({ "contents": contents, "session": { "server_id": A } })
+}
+
 /// Two worlds and two instances.
 async fn create_network(server: &TestServer) {
     create_world(server, WORLD, "arena").await;
@@ -151,13 +162,14 @@ every_database! {
         create_realm(&server, REALM_B, "cyberpunk", "b").await;
         let (in_a, in_b) = (pages_of(REALM_A), pages_of(REALM_B));
         let missing = |path: String| server.get(&path).with_master_key();
+        take_session(&server).await;
 
-        put(&server, &format!("{in_a}/inventory/1"), json!({ "contents": "YQ==" })).expect(200).await;
-        put(&server, &format!("{in_a}/equipment"), json!({ "contents": "ZXE=" })).expect(200).await;
+        put(&server, &format!("{in_a}/inventory/1"), page("YQ==")).expect(200).await;
+        put(&server, &format!("{in_a}/equipment"), page("ZXE=")).expect(200).await;
         missing(format!("{in_b}/inventory/1")).expect_error(404, "page_not_found").await;
         missing(format!("{in_b}/equipment")).expect_error(404, "equipment_not_found").await;
 
-        let snapshot = json!({ "inventory": [{ "page_number": 1, "contents": "Yg==" }] });
+        let snapshot = json!({ "inventory": [{ "page_number": 1, "contents": "Yg==" }], "session": { "server_id": A } });
         put(&server, &format!("{in_b}/snapshot"), snapshot).expect(200).await;
         assert_eq!(get(&server, &format!("{in_a}/inventory/1")).await["page"]["contents"], "YQ==");
         assert_eq!(get(&server, &format!("{in_b}/inventory/1")).await["page"]["contents"], "Yg==");
@@ -181,8 +193,8 @@ every_database! {
         remove(format!("{BASE}/realms/{REALM_B}")).expect(404).await;
         remove(format!("{BASE}/realms/{REALM_A}/worlds/{WORLD}")).expect_error(404, "world_not_in_realm").await;
         remove(format!("{BASE}/realms/{REALM_B}/worlds/{WORLD}")).expect(204).await;
-        let page = format!("{}/inventory/1", pages_of(REALM_B));
-        put(&server, &page, json!({ "contents": "Yg==" })).expect(200).await;
+        take_session(&server).await;
+        put(&server, &format!("{}/inventory/1", pages_of(REALM_B)), page("Yg==")).expect(200).await;
         get(&server, &format!("{BASE}/realms/{REALM_B}")).await;
         assign(REALM_A, UNKNOWN).expect_error(404, "world_not_found").await;
     }
@@ -216,8 +228,8 @@ every_database! {
         let refused = get(&server, &access).await;
         assert_eq!(refused["access"]["allowed"], false);
         assert_eq!(refused["access"]["reason"], "closed");
-        let page = format!("{}/inventory/1", pages_of(REALM_A));
-        put(&server, &page, json!({ "contents": "Yg==" })).expect(200).await;
+        take_session(&server).await;
+        put(&server, &format!("{}/inventory/1", pages_of(REALM_A)), page("Yg==")).expect(200).await;
         set_status(REALM_A, "open").expect(200).await;
         assert_eq!(get(&server, &access).await["access"]["allowed"], true);
         set_status(REALM_B, "close").expect_error(404, "realm_not_found").await;
@@ -287,6 +299,24 @@ every_database! {
         server.clock.set(server.state.now().plus_seconds(20));
         lease(&server, WORLD, B).expect(200).await;
         assert_eq!(placement(&server, WORLD).await["server_id"], B);
+    }
+
+    async fn only_the_instance_that_has_a_world_loaded_writes_its_chests(server: TestServer) {
+        create_network(&server).await;
+        let chest = format!("{BASE}/worlds/{WORLD}/chests/1/2/3");
+        let save = |by: Value| put(&server, &chest, json!({ "contents": "eA==", "server_id": by }));
+        let delete = |by: &str| server.delete(&chest).with_master_key().json(json!({ "server_id": by }));
+        save(json!(B)).expect(200).await; // Nobody has it loaded.
+        lease(&server, WORLD, A).expect(200).await;
+        for by in [json!(B), Value::Null] {
+            save(by).expect_error(409, "world_leased_elsewhere").await;
+        }
+        delete(B).expect_error(409, "world_leased_elsewhere").await;
+        save(json!(A)).expect(200).await;
+        assert_eq!(delete(A).expect(200).await, json!({ "deleted": true }));
+        // A stopped without giving the world back.
+        server.clock.set(server.state.now().plus_seconds(31));
+        save(json!(B)).expect(200).await;
     }
 
     async fn refuses_a_lease_past_max_worlds_or_for_something_unknown(server: TestServer) {
