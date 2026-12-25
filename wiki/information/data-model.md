@@ -336,7 +336,7 @@ here belong to MCMultiverse and MCRealm.
 | `mcpass_definitions` | `id`, a text | `head_texture`, and the price of a level: `currency`, `level_cost`, `max_level` |
 | `mcpass_items` | (`pass_id`, `page_index`) | Goes with the definition. `contents` is long text |
 | `mcpass_passes` | counted `id` | Unique by account and `mcpass_id`. `is_active`, `points`, `level`, `ends_at`. Goes with the account |
-| `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), and an optional owner, who cannot be deleted while the backpack is there |
+| `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), `lock_server_id` and `locked_at` for the server that has it open, and an optional owner, who cannot be deleted while the backpack is there |
 | `mcachievement_progress` | the account, `achievement_id` | `tier`, and `unlocked_at` or null. Goes with the account |
 
 ### Central Brain

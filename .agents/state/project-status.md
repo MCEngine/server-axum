@@ -3,7 +3,7 @@ name: Project Status
 description: Current state of the server-axum repository, including implemented capabilities, build and test health, and versions, as last verified.
 tags:
   - agents/state
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Project Status
@@ -15,7 +15,7 @@ updated: 2026-12-24
 
 - `/api/v1`: `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`: complete, see [[repository-map]]
 - Central routes of every plugin family, with MCPass, MCBackpack and MCAchievement, and the brain: complete
-- Migrations 001 to 022 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
+- Migrations 001 to 027 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
 - Container image: written, never built, see [[container-image]]
 
 ## Build and Test Health
@@ -28,4 +28,4 @@ updated: 2026-12-24
 
 ## Last Change
 
-- [[2026-12-24-rust-server|2026-12-24 Rust Server]]
+- [[2026-12-25-security-audit|2026-12-25 Security Audit]]

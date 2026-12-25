@@ -11,7 +11,7 @@ use super::repository::{BackpackRecord, NewBackpack};
 use super::service::BackpackService;
 use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody, Params, Query, Validated};
-use crate::modules::central::http::{AccountKey, account_type, uuid, uuid_param};
+use crate::modules::central::http::{AccountKey, MAX_CONTENTS, account_type, uuid, uuid_param};
 use crate::state::AppState;
 
 /// Fits the 64 KB of a MySQL `text` in any script.
@@ -27,6 +27,7 @@ pub fn routes() -> Router<AppState> {
         .route("/backpacks/{backpack_uuid}/owner", put(claim))
         .route("/backpacks/{backpack_uuid}/password", put(set_password).delete(remove_password))
         .route("/backpacks/{backpack_uuid}/password/verify", post(verify_password))
+        .route("/backpacks/{backpack_uuid}/lock", post(lock).delete(unlock))
         .route("/backpacks/{backpack_uuid}/contents", put(set_contents))
         .route("/backpacks/{backpack_uuid}/texture", put(set_texture))
         .route("/accounts/{account_type}/{account_uuid}/backpacks", get(list))
@@ -145,15 +146,48 @@ async fn remove_password(
     Ok(Json(json!({ "success": is_gone })))
 }
 
+/// Takes the lock of a backpack, or with `renew` only refreshes it.
+async fn lock(
+    State(backpacks): State<BackpackService>,
+    BackpackId(id): BackpackId,
+    body: JsonBody,
+) -> Result<Json<Value>> {
+    let mut fields = body.fields();
+    let server_id = uuid(fields.text("server_id")).required();
+    let stale_seconds = fields.int("stale_seconds").min(1).max(3600).default(30);
+    let is_renewal = fields.boolean("renew").default(false);
+    fields.finish()?;
+    let backpack = if is_renewal {
+        backpacks.renew_lock(&id, &server_id).await?
+    } else {
+        backpacks.lock(&id, &server_id, stale_seconds).await?
+    };
+    Ok(Json(json!({ "backpack": view(&backpack) })))
+}
+
+async fn unlock(
+    State(backpacks): State<BackpackService>,
+    BackpackId(id): BackpackId,
+    body: JsonBody,
+) -> Result<StatusCode> {
+    let mut fields = body.fields();
+    let server_id = uuid(fields.text("server_id")).required();
+    fields.finish()?;
+    backpacks.unlock(&id, &server_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn set_contents(
     State(backpacks): State<BackpackService>,
     BackpackId(id): BackpackId,
     body: JsonBody,
 ) -> Result<StatusCode> {
     let mut fields = body.fields();
-    let contents = fields.text("contents").nullable();
+    let contents = fields.text("contents").max(MAX_CONTENTS).nullable();
+    let server_id = uuid(fields.text("server_id")).required();
+    let is_released = fields.boolean("release").default(false);
     fields.finish()?;
-    backpacks.set_contents(&id, contents.as_deref()).await?;
+    backpacks.set_contents(&id, contents.as_deref(), &server_id, is_released).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

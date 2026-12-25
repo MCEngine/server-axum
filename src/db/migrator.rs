@@ -42,6 +42,7 @@ migrations![
     "020-central-mcachievement",
     "021-account-type-length",
     "022-central-long-texts",
+    "024-backpack-lock",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

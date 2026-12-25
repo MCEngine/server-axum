@@ -3,13 +3,14 @@ name: History Index
 description: Reverse-chronological index of all change records for this repository.
 tags:
   - agents/history
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # History Index
 
 ## 2026
 
+- 2026-12-25: [[2026-12-25-security-audit|Security Audit]]
 - 2026-12-24: [[2026-12-24-rust-server|Rust Server]]
 - 2026-12-24: [[2026-12-24-rust-foundation|Rust Foundation]]
 - 2026-12-24: [[2026-12-24-agent-skills|Agent Skills]]

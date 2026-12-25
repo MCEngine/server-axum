@@ -1,0 +1,20 @@
+---
+name: Security Audit
+description: Closed the findings of the security audit on the central plugin routes, the catalogue, the mirrored sources and the fleet.
+tags:
+  - agents/history
+date: 2026-12-25
+related:
+  - "[[2026-12-24-rust-server]]"
+---
+
+# Security Audit
+
+## Changes
+
+- MCBackpack: two servers could open one backpack and take its items twice. Contents need a lock now (migration 024).
+
+## Verification
+
+- `cargo fmt --check`, `cargo clippy` and `cargo test` pass on SQLite.
+- Not verified: PostgreSQL, MySQL and MariaDB, for want of a server.
