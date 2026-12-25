@@ -181,6 +181,20 @@ every_database! {
         assert_eq!((&action["action"], &action["from_version"]), (&json!("install"), &Value::Null));
     }
 
+    async fn a_wanted_install_outlives_a_report_that_does_not_name_it(server: TestServer) {
+        let fleet = Fleet::on(server).await;
+        fleet.want("2.20.1").await;
+        fleet.report(json!([{ "pluginId": "Vault", "version": "1" }])).await;
+        assert_eq!(fleet.actions().await[0]["action"], "install");
+        fleet.report(json!([tools("2.20.1")])).await;
+        assert_eq!(fleet.read().await["plugins"].as_array().unwrap().len(), 1);
+        assert_eq!(fleet.actions().await, json!([]));
+        // What was there and is not reported any more is gone, wanted or not.
+        fleet.want("2.19.0").await;
+        fleet.report(json!([])).await;
+        assert_eq!(fleet.read().await["plugins"], json!([]));
+    }
+
     async fn never_turns_a_server_back(server: TestServer) {
         let fleet = Fleet::on(server).await;
         fleet.report(json!([tools("2.19.0")])).await;
@@ -248,6 +262,8 @@ every_database! {
             tokio::join!(fleet.report(json!([tools("2.19.0")])), fleet.want("2.20.1"));
             assert_eq!(fleet.read().await["plugins"][0]["desired_version"], "2.20.1");
         }
+        tokio::join!(fleet.report(json!([tools("2.19.0")])), fleet.mark_for_deletion("AcmeTools"));
+        assert_eq!(fleet.actions().await[0]["action"], "delete");
     }
 }
 

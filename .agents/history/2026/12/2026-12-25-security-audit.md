@@ -19,6 +19,7 @@ related:
 - MCIdentity: servers wrote level, stats and slots over each other. `expected`, `stats/change`, `expect_empty` and the unique `skill_code` (migration 027) let a server see that it knew old values.
 - Brain: a key for `mcagents` could read the log of MCLog. It needs `include_logs` and the scope `mclog`. The log search reads at most 5000 vectors, an AI answer 8 MB, a round 4 tool calls. `logs/prune` deletes old entries (migration 025).
 - Sources: any account could fill the disk and the memory with mirrored files. They are in the database now (migration 026), are deleted after a day, and have limits.
+- Fleet: a report deleted an install that was asked for, and one at the same moment undid a deletion.
 
 ## Verification
 

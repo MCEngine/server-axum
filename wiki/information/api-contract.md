@@ -238,6 +238,8 @@ deletions. `state` is `installed`, `pending_update`, `pending_delete` or `failed
 }
 ```
 
+A wanted install stays until the server reports the plugin.
+
 `action` is `install`, `update` or `delete`. A server never gets an older version than it has. It asks again after
 `poll_after_seconds`.
 
