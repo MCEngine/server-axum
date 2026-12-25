@@ -67,3 +67,9 @@ updated: 2026-12-25
 - **Where:** `src/modules/central/`
 - **Symptom:** the columns compare without case, so for example the achievements `First` and `first` share a row.
 - **Evidence:** [[2026-12-24-rust-server]]
+
+## A date at the edge of the calendar ends in 500 ^calendar-edge
+
+- **Where:** `src/util/clock.rs`
+- **Symptom:** a date such as `9999-12-31T23:59:59-23:59` passes the last year when it is moved to UTC. By its documentation the conversion panics then. Only that request fails, with 500 and not 400. It was found by reading and never run. `checked_to_offset` in `Timestamp::parse` would fix it.
+- **Evidence:** [[2026-12-25-security-audit]]
