@@ -263,8 +263,9 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mceconomy_currencies` | counted `id` | `system_code` unique; `is_transferable` |
 | `mceconomy_wallets` | (`account_type`, `account_uuid`, `currency_id`) | Goes with the account. `amount` is `bigint` |
 | `mceconomy_logs` | counted `id` | Every transaction |
+| `mceconomy_operations` | `operation_id` | The changes of balances of the last 24 hours, so a repeated one does nothing |
 | `market_items` | (`market_name`, `item_index`) | Prices are `bigint`. The plugin writes `-1` for "not for sale" |
-| `slayerrewards_kills`, `slayerrewards_rewards` | counted `id` | |
+| `slayerrewards_kills`, `slayerrewards_rewards` | counted `id` | Kept for 90 days for each player |
 
 ### MCAgents
 

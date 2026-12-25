@@ -13,6 +13,7 @@ related:
 ## Changes
 
 - MCBackpack: two servers could open one backpack and take its items twice. Contents need a lock now (migration 024).
+- MCEconomy: a wallet was written as a whole, which duplicated money. `change_balances` replaces `set_wallet` and `insert_log` (migration 023). Entries of MCEconomySlayerRewards are kept for 90 days.
 
 ## Verification
 

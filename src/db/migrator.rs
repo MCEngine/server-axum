@@ -42,6 +42,7 @@ migrations![
     "020-central-mcachievement",
     "021-account-type-length",
     "022-central-long-texts",
+    "023-economy-operations",
     "024-backpack-lock",
 ];
 

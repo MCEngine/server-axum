@@ -3,7 +3,7 @@ name: Known Issues
 description: Known bugs, limitations, and technical debt currently present in the repository.
 tags:
   - agents/state
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Known Issues
@@ -25,12 +25,6 @@ updated: 2026-12-24
 - **Where:** `src/storage/`
 - **Symptom:** artifacts written to disk are not shared between instances.
 - **Evidence:** [[repository-map]]
-
-## A wallet balance is written whole ^set-wallet
-
-- **Where:** `src/modules/central/economy/`
-- **Symptom:** two game servers that both read a balance and then set it can lose one change. A fix is a relative action and an MCEconomy that uses it.
-- **Evidence:** [[2026-12-24-rust-server]]
 
 ## Sources of Modrinth, Hangar and GitHub releases always fail ^sources
 
