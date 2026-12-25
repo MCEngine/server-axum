@@ -92,18 +92,22 @@ time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
 | `PUT` | `/v1/players/{uuid}/stats` | all ten | `404 player_not_found` for a player who was never created |
 | `GET` | `/v1/players/{uuid}/stats/{key}` | | `{value}`; an unknown key is `400 unknown_stat` |
 | `POST` | `/v1/players/{uuid}/stats/{key}/add` | `{amount}` | Added in one statement, so concurrent adds all land |
+| `POST` | `/v1/players/{uuid}/stats/change` | `{changes: {"<stat>": amount}}` | All ten stats after the change. `409 not_enough`, and nothing changes, when a stat would fall below 0 |
 | `GET` | `/v1/players/{uuid}/profession` | | `{professionCode}`; `404 profession_not_worn` |
 | `PUT` | `/v1/players/{uuid}/profession` | `{professionCode}` | `422 unknown_profession` when the code is not registered |
 | `GET` | `/v1/players/{uuid}/professions/{code}/progress` | | `{level, exp}`; `404 progress_not_found` when never worn |
-| `PUT` | `/v1/players/{uuid}/professions/{code}/progress` | `{level, exp}` | Creates or replaces |
+| `PUT` | `/v1/players/{uuid}/professions/{code}/progress` | `{level, exp, expected?: {level, exp}}` | Creates or replaces. With `expected` only over that progress, or `409 progress_changed` |
 | `POST` | `/v1/profession-logs` | `{playerUuid, professionCode, actionType}` | |
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
 | `GET` | `/v1/identities/{uuid}/skills`, `/v1/identities/{uuid}/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
-| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem}`, `null` clears | `skillItem` is the whole serialized item, limited only by the 1 MB request body |
-| `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode}`, `null` clears | At most 255 characters |
+| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem, skill_code?, expect_empty?}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the body. `409 already_equipped` when another slot holds the skill with that `skill_code` |
+| `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode, expect_empty?}`, `null` clears | At most 255 characters |
 | `GET` | `/v1/identities/{uuid}/cosmetics` | | `{skin, aura}`, both `null` when nothing is saved |
 | `PUT` | `/v1/identities/{uuid}/cosmetics` | `{skin}` and/or `{aura}` | A field left out is kept; a field sent as `null` is cleared |
+
+With `expect_empty: true` a slot is only filled: `409 slot_taken` when it holds something, and `409 already_equipped` when
+another slot holds the same. Of two servers that equip at once, one is refused.
 
 ## MCEconomy, Market and SlayerRewards
 

@@ -16,6 +16,7 @@ related:
 - MCEconomy: a wallet was written as a whole, which duplicated money. `change_balances` replaces `set_wallet` and `insert_log` (migration 023). Entries of MCEconomySlayerRewards are kept for 90 days.
 - MCMultiverse and MCRealm: a stalled server wrote old inventories over new ones. Each write needs the session now, `renew` never takes one over, and a chest needs the lease of its world. Contents may have 16000000 characters, because a refused save is an old inventory that comes back.
 - MCAchievement: two servers deleted the achievements of each other. A write merges now.
+- MCIdentity: servers wrote level, stats and slots over each other. `expected`, `stats/change`, `expect_empty` and the unique `skill_code` (migration 027) let a server see that it knew old values.
 
 ## Verification
 
