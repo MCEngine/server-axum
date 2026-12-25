@@ -47,6 +47,7 @@ migrations![
     "025-mclog-created-index",
     "026-mirrored-files",
     "027-skill-codes",
+    "028-world-drop-on-death",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

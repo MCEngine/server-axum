@@ -308,7 +308,7 @@ here belong to MCMultiverse and MCRealm.
 | `universe_account_session` | the account | The game server that holds the account, and since when |
 | `universe_account_membership` | the account | One `membership_type`, with an optional `expires_at` |
 | `universe_worlds` | `id`, a UUID | An optional owner, who cannot be deleted while the world is there |
-| `universe_world_property` | `world_id` | `world_name` (unique), `environment`, and `status` `open` or `closed` |
+| `universe_world_property` | `world_id` | `world_name` (unique), `environment`, `status` `open` or `closed`, and `is_drop_on_death` |
 | `universe_world_access` | `id` | `rule` (`require`, `allow`, `deny`) with a `membership_type` or an account |
 | `universe_world_chest` | `id` | One block, unique by `world_id`, `x`, `y`, `z`. A double chest is two rows |
 

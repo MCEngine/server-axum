@@ -15,7 +15,7 @@ updated: 2026-12-25
 
 - `/api/v1`: `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`: complete, see [[repository-map]]
 - Central routes of every plugin family, with MCPass, MCBackpack and MCAchievement, and the brain: complete
-- Migrations 001 to 027 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
+- Migrations 001 to 028 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
 - Container image: written, never built, see [[container-image]]
 
 ## Build and Test Health
@@ -28,4 +28,4 @@ updated: 2026-12-25
 
 ## Last Change
 
-- [[2026-12-25-security-audit|2026-12-25 Security Audit]]
+- [[2026-12-25-realm-universes|2026-12-25 Realm Universes]]

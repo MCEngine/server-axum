@@ -264,8 +264,9 @@ Routes on both prefixes:
 | `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/membership` | `PUT`: `{membership_type, expires_at?}` (ISO 8601 with an offset, `null` for never) | `{membership}` with `active`; `PUT` creates the account; `GET` is `404 membership_not_found` when none; `DELETE` answers `{cleared}` |
 | `GET` | `/worlds` | | `{worlds}` by name |
 | `GET` | `/worlds/by-name/{name}` | | `{world}`; `404 world_not_found` |
-| `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`); `409 world_name_taken`. A world is never deleted |
+| `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |
 | `POST` | `/worlds/{world_id}/open`, `/worlds/{world_id}/close` | | `{world}`; `404 world_not_found`. Closing keeps every row |
+| `PUT` | `/worlds/{world_id}/drop-on-death` | `{drop_on_death}`, `true` or `false` | `{world}`; `404 world_not_found`. A new world has `false`, and a `PUT` of the world keeps what is set |
 | `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
 | `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. `409 world_leased_elsewhere` when another [instance](#instances) has the world loaded |

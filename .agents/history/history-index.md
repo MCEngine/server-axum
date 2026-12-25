@@ -10,6 +10,7 @@ updated: 2026-12-25
 
 ## 2026
 
+- 2026-12-25: [[2026-12-25-realm-universes|Realm Universes]]
 - 2026-12-25: [[2026-12-25-security-audit|Security Audit]]
 - 2026-12-24: [[2026-12-24-rust-server|Rust Server]]
 - 2026-12-24: [[2026-12-24-rust-foundation|Rust Foundation]]

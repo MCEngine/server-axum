@@ -213,6 +213,20 @@ every_database! {
         assert_eq!(get(&server, &chest(11)).await["chest"]["contents"], "cmlnaHQ=");
     }
 
+    async fn keeps_whether_a_world_drops_items_on_death(server: TestServer) {
+        let path = format!("{BASE}/worlds/{WORLD}");
+        let set = |body: Value| server.put(&format!("{path}/drop-on-death")).with_master_key().json(body);
+        set(json!({ "drop_on_death": true })).expect_error(404, "world_not_found").await;
+        let register = || put(&server, &path, json!({ "world_name": "farm" }));
+        assert_eq!(register().await["world"]["drop_on_death"], false);
+        assert_eq!(set(json!({ "drop_on_death": true })).expect(200).await["world"]["drop_on_death"], true);
+        // Every start of a server registers its worlds again.
+        assert_eq!(register().await["world"]["drop_on_death"], true);
+        assert_eq!(get(&server, &format!("{BASE}/worlds")).await["worlds"][0]["drop_on_death"], true);
+        set(json!({ "drop_on_death": 1 })).expect_error(400, "validation_failed").await;
+        assert_eq!(set(json!({ "drop_on_death": false })).expect(200).await["world"]["drop_on_death"], false);
+    }
+
     async fn gives_a_world_an_owner_account(server: TestServer) {
         let path = format!("{BASE}/worlds/{WORLD}");
         let owned = json!({ "world_name": "home", "account_type": "player", "account_uuid": PLAYER });

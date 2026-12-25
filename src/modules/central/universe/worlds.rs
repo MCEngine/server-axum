@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::accounts::ensure_account;
-use crate::db::{self, Db, insert, is_unique_violation, sql, update};
+use crate::db::{self, Db, Value, insert, is_unique_violation, sql, update};
 use crate::error::{Error, Result};
 use crate::modules::central::http::AccountKey;
 use crate::util::clock::Timestamp;
@@ -16,6 +16,9 @@ pub struct World {
     pub environment: String,
     /// `open` or `closed`. A closed world refuses access and keeps everything in it.
     pub status: String,
+    /// Whether a player who dies here drops the items.
+    #[serde(rename(deserialize = "is_drop_on_death"))]
+    pub drop_on_death: bool,
     pub account_type: Option<String>,
     pub account_uuid: Option<String>,
     pub created_at: Timestamp,
@@ -28,8 +31,8 @@ pub struct NewWorld {
     pub owner: Option<AccountKey>,
 }
 
-const WORLDS: &str = "select w.id, p.world_name, p.environment, p.status, w.account_type, w.account_uuid, \
-    w.created_at, p.updated_at from universe_worlds w join universe_world_property p on p.world_id = w.id";
+const WORLDS: &str = "select w.id, p.world_name, p.environment, p.status, p.is_drop_on_death, \
+    w.account_type, w.account_uuid, w.created_at, p.updated_at from universe_worlds w join universe_world_property p on p.world_id = w.id";
 
 pub async fn list(db: &Db) -> Result<Vec<World>> {
     Ok(db.fetch_all(sql(WORLDS).push(" order by p.world_name")).await?)
@@ -91,9 +94,16 @@ async fn write(tx: &Db, id: &str, world: &NewWorld, at: Timestamp) -> Result<(),
 
 /// Opens or closes a world.
 pub async fn set_status(db: &Db, id: &str, status: &str, at: Timestamp) -> Result<World> {
-    let change =
-        update("universe_world_property", sql("world_id = ?").bind(id)).set("status", status).set("updated_at", at);
-    db.execute(change).await?;
+    change(db, id, "status", status, at).await
+}
+
+pub async fn set_drop_on_death(db: &Db, id: &str, is_dropped: bool, at: Timestamp) -> Result<World> {
+    change(db, id, "is_drop_on_death", is_dropped, at).await
+}
+
+async fn change(db: &Db, id: &str, column: &'static str, value: impl Into<Value>, at: Timestamp) -> Result<World> {
+    let property = update("universe_world_property", sql("world_id = ?").bind(id));
+    db.execute(property.set(column, value).set("updated_at", at)).await?;
     require_world(db, id).await
 }
 

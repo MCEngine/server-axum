@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -41,6 +41,7 @@ pub fn routes() -> Router<AppState> {
         .route("/worlds/{worldId}", get(read_world).put(save_world))
         .route("/worlds/{worldId}/open", set_status("open"))
         .route("/worlds/{worldId}/close", set_status("closed"))
+        .route("/worlds/{worldId}/drop-on-death", put(set_drop_on_death))
         .route("/worlds/{worldId}/chests/{x}/{y}/{z}", get(read_chest).put(save_chest).delete(delete_chest))
         .merge(membership_routes::routes())
         .merge(access_routes::<WorldPlace>("/worlds/{worldId}"))
@@ -165,6 +166,15 @@ pub fn owner(fields: &mut Fields<'_>) -> Option<AccountKey> {
 async fn set_world_status(State(app): State<AppState>, path: PathNames, status: &'static str) -> Result<Json<Value>> {
     let world = worlds::set_status(&app.db, &path.uuid("worldId")?, status, app.now()).await?;
     Ok(Json(json!({ "world": world })))
+}
+
+async fn set_drop_on_death(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let id = path.uuid("worldId")?;
+    let mut fields = body.fields();
+    let is_dropped = fields.boolean("drop_on_death").required();
+    fields.strict();
+    fields.finish()?;
+    Ok(Json(json!({ "world": worlds::set_drop_on_death(&app.db, &id, is_dropped, app.now()).await? })))
 }
 
 fn block(path: &PathNames) -> Result<Block> {
