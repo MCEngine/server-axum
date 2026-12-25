@@ -26,5 +26,5 @@ related:
 
 ## Verification
 
-- `cargo fmt --check`, `cargo clippy` and `cargo test` pass on SQLite.
-- Not verified: PostgreSQL, MySQL and MariaDB, for want of a server, and a real TLS connection to one. `cargo audit` was not installed.
+- `cargo fmt --check`, `cargo clippy` and `cargo test` pass on SQLite, PostgreSQL 16, MySQL 8.0 and MariaDB 10.11.
+- Not verified: a real TLS connection to one. `cargo audit` was not installed.

@@ -34,7 +34,7 @@ docker run -d --name server-axum -p 3000:3000 -v server-axum-data:/data \
   -e JWT_SECRET \
   -e DATABASE_PROVIDER=postgresql \
   -e DATABASE_URL=postgres://mcpm:secret@db:5432/mcpm \
-  server-axum:1.0.0
+  server-axum:1.1.0
 ```
 
 ### A Database on Another Machine
@@ -106,7 +106,7 @@ The image of the panel serves the panel and passes `/api` on:
 ```yaml
 services:
   server:
-    image: server-axum:1.0.0
+    image: server-axum:1.1.0
     environment:
       JWT_SECRET: ${JWT_SECRET:?set me}
       TRUSTED_PROXY_HOPS: 1

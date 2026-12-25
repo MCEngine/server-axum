@@ -9,7 +9,7 @@ updated: 2026-12-25
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.0.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.1.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
@@ -23,8 +23,8 @@ updated: 2026-12-25
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
 | Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-25 |
-| Tests, SQLite | `cargo test` | pass, 880 tests | 2026-12-25 |
-| Tests, PostgreSQL, MySQL, MariaDB | `cargo test` with `TEST_*` | pass before migrations 023 to 029; not run since | 2026-12-24 |
+| Tests, SQLite | `cargo test` | pass, 904 tests | 2026-12-26 |
+| Tests, PostgreSQL, MySQL, MariaDB | `cargo test` with `TEST_*` | pass | 2026-12-26 |
 | Audit | `cargo audit` | nothing reported | 2026-12-24 |
 
 ## Last Change
