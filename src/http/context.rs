@@ -1,11 +1,11 @@
 //! What a handler can ask about its request.
 
 use std::convert::Infallible;
+use std::net::IpAddr;
 
 use axum::extract::{FromRequestParts, Path};
 use axum::http::Method;
 use axum::http::request::Parts;
-use bytes::Bytes;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -18,13 +18,26 @@ pub struct RequestContext {
     pub id: String,
     pub method: Method,
     pub path_and_query: String,
-    /// The left-most `X-Forwarded-For` address, or the address of the connection.
+    /// The address of the connection, or the one the trusted proxies saw.
     pub ip: Option<String>,
 }
 
 impl RequestContext {
     pub fn path(&self) -> &str {
         self.path_and_query.split('?').next().unwrap_or_default()
+    }
+
+    /// Whom to count a failed login against. One home has a whole /64 network of IPv6
+    /// addresses, so those count as one.
+    pub fn origin(&self) -> String {
+        match self.ip.as_deref().and_then(|ip| ip.parse().ok()) {
+            Some(IpAddr::V6(address)) => {
+                let [a, b, c, d, ..] = address.segments();
+                format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+            }
+            Some(IpAddr::V4(address)) => address.to_string(),
+            None => "unknown".to_owned(),
+        }
     }
 }
 
@@ -33,29 +46,6 @@ impl<S: Sync> FromRequestParts<S> for RequestContext {
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Error> {
         parts.extensions.get().cloned().ok_or_else(|| Error::internal("the request pipeline did not run"))
-    }
-}
-
-/// The JSON body, read once by the pipeline.
-#[derive(Clone, Debug, Default)]
-pub struct JsonBody {
-    /// The exact bytes, which a signed central request signs. Empty when the body is not JSON.
-    pub raw: Bytes,
-    /// Absent when the request carried no JSON body.
-    pub value: Option<Value>,
-}
-
-impl JsonBody {
-    pub fn fields(&self) -> Fields<'_> {
-        Fields::new(self.value.as_ref())
-    }
-}
-
-impl<S: Sync> FromRequestParts<S> for JsonBody {
-    type Rejection = Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
-        Ok(parts.extensions.get().cloned().unwrap_or_default())
     }
 }
 
@@ -113,6 +103,17 @@ impl<S: Send + Sync, T: DeserializeOwned + Send> FromRequestParts<S> for Params<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_the_addresses_of_one_network_as_one() {
+        let origin = |ip: &str| {
+            let ip = Some(ip.to_owned());
+            RequestContext { id: String::new(), method: Method::GET, path_and_query: "/".to_owned(), ip }.origin()
+        };
+        assert_eq!(origin("203.0.113.9"), "203.0.113.9");
+        assert_eq!(origin("2001:db8:1:2::1"), origin("2001:db8:1:2:ffff::9"));
+        assert_ne!(origin("2001:db8:1:2::1"), origin("2001:db8:1:3::1"));
+    }
 
     #[test]
     fn reads_a_query_string() {

@@ -39,16 +39,17 @@ A family is the routes of one plugin or plugin group. The prefix of each is the 
 
 ## Keys
 
-**Without `MCCENTRAL_SERVER_API_KEY` none of these routes exist**: they answer `404 route_not_found`. A request carries
-one of two credentials in `Authorization`:
+A request carries one of two credentials in `Authorization`:
 
-- `Bearer <MCCENTRAL_SERVER_API_KEY>`, the master key. It opens every family.
-- `MCC-MLDSA65 key=...,ts=...,nonce=...,sig=...`, the signature of an issued key. It opens the scopes of that key.
+- `MCC-MLDSA65 key=...,ts=...,nonce=...,sig=...`, the signature of an issued key. It opens the scopes of that key, and
+  the key can be revoked. Use it: one key for each game server.
+- `Bearer <MCCENTRAL_SERVER_API_KEY>`, the master key. It opens every family, never expires, and travels in every
+  request. Without the setting there is no master key, and only issued keys work.
 
 An issued key is an ML-DSA-65 key pair (FIPS 204, a post-quantum signature). The server stores the public half only, so
 neither its database nor a captured request can sign anything. A signature covers the method, the path with the query,
 the time, a nonce and the hash of the body. The server refuses a time more than 60 seconds from its own clock, and a
-nonce it has seen for that key.
+nonce it has seen for that key. It forgets the nonces when it stops, so it refuses a signature made before its start.
 
 [Manage central keys](../../skills/server-axum-manage-central-keys/SKILL.md) says how to issue, list and revoke them.
 
@@ -56,13 +57,19 @@ nonce it has seen for that key.
 |---|---|
 | `401 invalid_server_token` | The credential is missing, wrong, revoked, too old or used before |
 | `403 scope_denied` | The key has no scope for this family. `details.scope` names it |
-| `429 rate_limited` | The caller sent more than `MCCENTRAL_RATE_LIMIT_PER_MINUTE` in a minute, over all families. `Retry-After` has the seconds to wait |
+| `429 rate_limited` | One of the three below. `Retry-After` has the seconds to wait |
+
+- The key asked the [central brain](#central-brain) or searched the log more than `MCCENTRAL_RATE_LIMIT_PER_MINUTE`
+  times in a minute. No other request is counted, because a refused save loses what a player did.
+- The address sent more than 30 wrong credentials in a minute. A valid key still works from there.
+- The request was signed before the server started. Sign it again.
 
 ## Bodies
 
-A JSON body has at most 1 MB. For `/api/mcmultiverse`, `/api/mcrealm`, `/api/mcpass`, `/api/mcbackpack` and
-`/api/mcagents-chat`, which send whole inventories and conversations, it has at most 8 MB. More is
-`413 payload_too_large` with the limit in `details.limit`. Only a [world bundle](#world-bundles) has a limit of its own.
+A JSON body has at most 64 MB, in every family, because a page of full shulker boxes is large. More is
+`413 payload_too_large` with the limit in `details.limit`. A body has 30 seconds to arrive and one more for each
+megabyte of the limit, or the answer is `400 incomplete_body`. The server looks at the key first and reads no body of a
+stranger. Only a [world bundle](#world-bundles) has a limit of its own.
 
 A wrong field is `400 validation_failed`. `/api/mcmultiverse` and `/api/mcrealm` also refuse a field they do not know;
 the other families ignore it.
@@ -100,7 +107,7 @@ time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
 | `GET` | `/v1/identities/{uuid}/skills`, `/v1/identities/{uuid}/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
-| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem}`, `null` clears | `skillItem` is the whole serialized item, limited only by the 1 MB request body |
+| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the [body](#bodies) |
 | `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode}`, `null` clears | At most 255 characters |
 | `GET` | `/v1/identities/{uuid}/cosmetics` | | `{skin, aura}`, both `null` when nothing is saved |
 | `PUT` | `/v1/identities/{uuid}/cosmetics` | `{skin}` and/or `{aura}` | A field left out is kept; a field sent as `null` is cleared |

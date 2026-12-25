@@ -5,11 +5,13 @@ use std::sync::Arc;
 
 use crate::config::Config;
 use crate::db::{self, Db};
+use crate::modules::auth;
 use crate::modules::central::CentralGuard;
 use crate::storage::{DiskStorage, Storage};
 use crate::util::clock::{Clock, SystemClock, Timestamp};
 use crate::util::logger::Logger;
 use crate::util::net::{Internet, SystemInternet};
+use crate::util::rate_limit::WindowLimiter;
 
 /// The configuration and the outside world: the database, the storage, the clock and the
 /// network. Cloning is cheap. A test builds one with stand-ins.
@@ -24,6 +26,7 @@ pub struct Resources {
     pub storage: Arc<dyn Storage>,
     pub internet: Arc<dyn Internet>,
     pub central: CentralGuard,
+    pub sign_ins: WindowLimiter,
 }
 
 impl AppState {
@@ -35,8 +38,9 @@ impl AppState {
         storage: Arc<dyn Storage>,
         internet: Arc<dyn Internet>,
     ) -> Self {
-        let central = CentralGuard::new(&config);
-        Self(Arc::new(Resources { config, logger, clock, db, storage, internet, central }))
+        let central = CentralGuard::new(&config, clock.now());
+        let sign_ins = WindowLimiter::new(auth::SIGN_INS_PER_MINUTE, 60_000);
+        Self(Arc::new(Resources { config, logger, clock, db, storage, internet, central, sign_ins }))
     }
 
     /// The state of a deployment, with its database migrated.

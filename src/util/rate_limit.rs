@@ -26,14 +26,25 @@ impl WindowLimiter {
 
     /// Counts one request, or answers after how many seconds to try again.
     pub fn take(&self, caller: &str, now: Timestamp) -> Result<(), i64> {
+        self.add(1, caller, now)
+    }
+
+    /// Like `take`, for a request that is counted only when it fails.
+    pub fn check(&self, caller: &str, now: Timestamp) -> Result<(), i64> {
+        self.add(0, caller, now)
+    }
+
+    fn add(&self, requests: u32, caller: &str, now: Timestamp) -> Result<(), i64> {
         let now = now.millis();
         let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
         if now - window.start >= self.window_ms {
             *window = Window { start: now - now % self.window_ms, counts: HashMap::new() };
         }
-        let used = window.counts.entry(caller.to_owned()).or_default();
-        *used = used.saturating_add(1);
-        if *used <= self.limit {
+        let used = window.counts.get(caller).copied().unwrap_or_default();
+        if used < self.limit {
+            if requests > 0 {
+                window.counts.insert(caller.to_owned(), used + requests);
+            }
             return Ok(());
         }
         let left = window.start + self.window_ms - now;
@@ -51,7 +62,9 @@ mod tests {
         let limiter = WindowLimiter::new(2, 60_000);
         let now = at("2026-01-01T00:00:10Z");
         assert_eq!(limiter.take("a", now), Ok(()));
+        assert_eq!(limiter.check("a", now), Ok(()));
         assert_eq!(limiter.take("a", now), Ok(()));
+        assert_eq!(limiter.check("a", now), Err(50));
         assert_eq!(limiter.take("a", now), Err(50));
         assert_eq!(limiter.take("b", now), Ok(()));
         assert_eq!(limiter.take("a", at("2026-01-01T00:01:00Z")), Ok(()));

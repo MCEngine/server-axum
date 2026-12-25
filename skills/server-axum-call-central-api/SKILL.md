@@ -3,7 +3,7 @@ name: server-axum-call-central-api
 description: Lets a plugin or client call the central plugin routes of server-axum with the master key or a signed request, and handle their errors. Use it when writing or debugging a central storage client for an MCEngine family plugin.
 metadata:
   tags: agents/skill plugin/server-axum
-  updated: "2026-12-24"
+  updated: "2026-12-25"
 ---
 
 # Call the Central Plugin API
@@ -52,8 +52,7 @@ central_server:
 | `/api/mcbackpack` | `mcbackpack` | MCBackpack | `GET /api/mcbackpack/backpacks/{uuid}` |
 | `/api/mcachievement` | `mcachievement` | MCAchievement | `GET /api/mcachievement/accounts/{type}/{uuid}/progress` |
 
-Bodies are JSON with `Content-Type: application/json`, at most 1 MB. The limit is 8 MB for `mcmultiverse`,
-`mcrealm`, `mcpass`, `mcbackpack` and `mcagents-chat`. Do not compress a body.
+Bodies are JSON with `Content-Type: application/json`, at most 64 MB. Do not compress a body.
 
 In a path, `{type}` is the type of an account, such as `player`: a lower case letter, then up to 49 lower case
 letters, digits or underscores. `{uuid}` is a UUID with hyphens. The field names and answers of each route are in
@@ -137,10 +136,10 @@ The body is `{"error": {"code": "...", "message": "...", "details": {}}}`. Branc
 
 | Status and code | Cause and fix |
 |---|---|
-| `404 route_not_found` | Wrong path, or the server has no `MCCENTRAL_SERVER_API_KEY`. |
+| `404 route_not_found` | Wrong path or method. |
 | `401 invalid_server_token` | Wrong or revoked key, clock more than 60 seconds off, reused nonce, or a proxy changed the path. |
 | `403 scope_denied` | The issued key lacks the family's scope. |
-| `429 rate_limited` | Wait the seconds in `Retry-After`. |
+| `429 rate_limited` | Wait the seconds in `Retry-After`, then sign again and send. It comes from too many brain questions or log searches of one key, 30 wrong credentials in a minute, or a signature made before the server started. |
 | `400 validation_failed` | A field is wrong or missing. `mcmultiverse` and `mcrealm` also refuse an unknown field. |
 | `400 unknown_action` | `/api/economy` routes; `details.known` lists the actions. |
 | `413 payload_too_large` | The body is over the limit in `details.limit`. |

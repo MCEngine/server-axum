@@ -41,7 +41,7 @@ use super::database::{OnDatabase, TestDatabase};
 /// When every test starts.
 pub const START: &str = "2026-01-01T00:00:00.000Z";
 /// The master key of the central routes, which are on in every test.
-pub const SECRET: &str = "a-central-secret-of-some-length";
+pub const SECRET: &str = "a-central-secret-of-sufficient-length";
 pub const PASSWORD: &str = "a sufficiently long passphrase";
 
 pub struct TestServer {

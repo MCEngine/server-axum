@@ -6,7 +6,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::header::CONTENT_TYPE;
 use bytes::{Bytes, BytesMut};
-use multer::Constraints;
+use multer::{Constraints, SizeLimit};
 use serde_json::{Value, json};
 
 use crate::error::Error;
@@ -14,6 +14,8 @@ use crate::util::js;
 
 const MAX_FIELDS: usize = 20;
 const MAX_FIELD_BYTES: usize = 128 * 1024;
+/// Room for the fields and the headers of the parts, beside the file.
+const MAX_EXTRA_BYTES: u64 = 4 * 1024 * 1024;
 
 pub struct UploadedFile {
     pub field_name: String,
@@ -35,9 +37,11 @@ pub async fn read_multipart(request: Request<Body>, max_file_bytes: u64) -> Resu
         return Err(Error::bad_request("not_multipart", "This route expects a multipart/form-data request."));
     }
     let boundary = multer::parse_boundary(content_type).map_err(malformed)?;
-    // The parts are measured below, so a reason can be given for each.
-    let mut parts =
-        multer::Multipart::with_constraints(request.into_body().into_data_stream(), boundary, Constraints::new());
+    // The parts are measured below, so a reason can be given for each. The whole is limited
+    // too, because the parser holds what comes before a boundary it never finds.
+    let whole = SizeLimit::new().whole_stream(max_file_bytes.saturating_add(MAX_EXTRA_BYTES));
+    let constraints = Constraints::new().size_limit(whole);
+    let mut parts = multer::Multipart::with_constraints(request.into_body().into_data_stream(), boundary, constraints);
 
     let mut fields = HashMap::new();
     let mut file = None;
@@ -63,8 +67,9 @@ pub async fn read_multipart(request: Request<Body>, max_file_bytes: u64) -> Resu
                 let room = MAX_FIELD_BYTES - value.len();
                 value.extend_from_slice(&chunk[..chunk.len().min(room)]);
             }
-            if fields.len() < MAX_FIELDS {
-                fields.insert(name, String::from_utf8_lossy(&value).into_owned());
+            fields.insert(name, String::from_utf8_lossy(&value).into_owned());
+            if fields.len() > MAX_FIELDS {
+                return Err(Error::bad_request("too_many_fields", format!("Send at most {MAX_FIELDS} fields.")));
             }
         }
     }
@@ -73,6 +78,10 @@ pub async fn read_multipart(request: Request<Body>, max_file_bytes: u64) -> Resu
 }
 
 fn malformed(error: multer::Error) -> Error {
+    if let multer::Error::StreamSizeExceeded { limit } = error {
+        return Error::payload_too_large("payload_too_large", "The request body is larger than the limit.")
+            .with(json!({ "limit": limit }));
+    }
     Error::bad_request("malformed_multipart", "That multipart body could not be read.")
         .with(json!({ "reason": error.to_string() }))
 }
@@ -111,6 +120,13 @@ mod tests {
         assert_eq!((read.file.file_name.as_str(), &read.file.bytes[..]), ("a.jar", &b"bytes"[..]));
         assert_eq!(json_field(&read.fields, "meta").unwrap(), Some(json!({ "a": 1 })));
         assert_eq!(json_field(&read.fields, "absent").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn stops_reading_an_upload_without_a_boundary() {
+        let endless = "x".repeat(5 * 1024 * 1024);
+        let error = read_multipart(request("multipart/form-data; boundary=x", &endless), 5).await.err();
+        assert_eq!(error.expect("a refusal").code(), Some("payload_too_large"));
     }
 
     #[tokio::test]

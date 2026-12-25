@@ -3,7 +3,7 @@ name: server-axum-manage-central-keys
 description: Lets an operator issue, list and revoke scoped central API keys of server-axum. Use it when a game server should get its own key instead of the master key, or a key leaked.
 metadata:
   tags: agents/skill plugin/server-axum
-  updated: "2026-12-24"
+  updated: "2026-12-25"
 ---
 
 # Manage Central API Keys
@@ -19,8 +19,10 @@ Outcome: each game server holds its own key, limited to the plugin families it u
 - The `server-axum` binary with the same environment as the running server, at least `JWT_SECRET`,
   `DATABASE_PROVIDER` and `DATABASE_URL`. With a relative SQLite path, run it from the same folder.
   In a Docker container of the server the environment is already there.
-- The running server has `MCCENTRAL_SERVER_API_KEY`. Without it the central routes are off.
-- The plugin can sign requests with ML-DSA-65. An issued key does not work as a bearer token.
+- The plugin signs requests with ML-DSA-65, which it does with a current MCLibs. An issued key does not work as a
+  bearer token.
+
+The server needs no `MCCENTRAL_SERVER_API_KEY` for issued keys. When every game server has one, unset the master key.
 
 ## Steps
 

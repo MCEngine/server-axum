@@ -24,5 +24,5 @@ pub fn app(state: AppState) -> Router {
         .merge(source::routes())
         .layer(middleware::from_fn_with_state(state.clone(), auth::attach_actor));
     let routes = Router::new().merge(health::routes()).nest("/api/v1", api).merge(central::routes(&state));
-    serve_with(routes.with_state(state.clone()), state.logger.clone())
+    serve_with(routes.with_state(state.clone()), state.logger.clone(), state.config.trusted_proxy_hops)
 }

@@ -1,55 +1,48 @@
-//! What happens around every route: the request id, the body, the error envelope and
-//! the entity tag.
+//! What happens around every route: the request id, the address of the client, the error
+//! envelope and the entity tag.
 
-use std::net::SocketAddr;
-use std::sync::LazyLock;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{LazyLock, Once};
 
 use axum::Router;
 use axum::body::{Body, HttpBody};
 use axum::extract::{ConnectInfo, Request};
-use axum::http::header::{
-    CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RETRY_AFTER, TRANSFER_ENCODING,
-};
+use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use http_body_util::{BodyExt, LengthLimitError, Limited};
+use http_body_util::BodyExt;
 use regex::Regex;
-use serde_json::{Value, json};
+use serde_json::json;
 use sha1::{Digest, Sha1};
 use tower::ServiceExt;
 
 use crate::error::{ApiError, Error, Raised};
-use crate::http::context::{JsonBody, RequestContext};
-use crate::util::js;
+use crate::http::context::RequestContext;
 use crate::util::logger::Logger;
 
-const MEGABYTE: usize = 1024 * 1024;
 const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+const FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const JSON: HeaderValue = HeaderValue::from_static("application/json; charset=utf-8");
 
-/// The longest text of an address, which is what the columns for one hold.
-const MAX_IP: usize = 45;
-/// The plugins that save whole inventories, passes or transcripts in one request.
-const LARGE_BODIES: [&str; 5] =
-    ["/api/mcmultiverse", "/api/mcrealm", "/api/mcpass", "/api/mcbackpack", "/api/mcagents-chat"];
-
-/// Wraps the routes in the pipeline.
-pub fn serve_with(routes: Router, logger: Logger) -> Router {
+/// Wraps the routes in the pipeline, behind this many proxies that append to
+/// `X-Forwarded-For`.
+pub fn serve_with(routes: Router, logger: Logger, trusted_proxies: usize) -> Router {
     let routes = routes.fallback(no_route);
-    Router::new().fallback(move |request: Request| answer(routes.clone(), logger.clone(), request))
+    Router::new().fallback(move |request: Request| answer(routes.clone(), logger.clone(), trusted_proxies, request))
 }
 
 pub async fn no_route() -> Error {
     Error::not_found("route_not_found", "No such route.")
 }
 
-async fn answer(routes: Router, logger: Logger, request: Request) -> Response {
-    let context = context_of(&request);
+async fn answer(routes: Router, logger: Logger, trusted_proxies: usize, request: Request) -> Response {
+    warn_of_unknown_proxy(request.headers(), trusted_proxies, &logger);
+    let context = context_of(&request, trusted_proxies);
     let conditions = Conditions::of(&request);
-    let response = match prepare(request, &context).await {
+    let response = match prepare(request, &context) {
         // A task of its own, so a handler finishes what it started when the client
         // leaves, and a panic is an error of this request only.
         Ok(request) => match tokio::spawn(routes.oneshot(request)).await {
@@ -71,31 +64,47 @@ async fn answer(routes: Router, logger: Logger, request: Request) -> Response {
     response
 }
 
-fn context_of(request: &Request) -> RequestContext {
+fn context_of(request: &Request, trusted_proxies: usize) -> RequestContext {
     static SAFE_ID: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[A-Za-z0-9._-]{1,128}$").expect("a valid pattern"));
 
-    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok());
     // Kept only when it is safe to write into a header and a log line.
-    let id = header("x-request-id").filter(|id| SAFE_ID.is_match(id));
-    let forwarded = header("x-forwarded-for").and_then(|list| list.split(',').next()).map(str::trim);
-    let connection = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip().to_string());
+    let id = request.headers().get(REQUEST_ID).and_then(|id| id.to_str().ok()).filter(|id| SAFE_ID.is_match(id));
+    let connection = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|info| info.0.ip());
+    let address = forwarded_address(request.headers(), trusted_proxies).or(connection);
     RequestContext {
         id: id.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned),
         method: request.method().clone(),
         path_and_query: request.uri().path_and_query().map_or("/", |path| path.as_str()).to_owned(),
-        ip: forwarded.filter(|ip| (1..=MAX_IP).contains(&ip.len())).map(str::to_owned).or(connection),
+        ip: address.map(|address| address.to_canonical().to_string()),
     }
 }
 
-/// Reads a JSON body, and lets a path with a slash at its end find its route.
-async fn prepare(request: Request, context: &RequestContext) -> Result<Request, Error> {
-    let (mut parts, mut body) = request.into_parts();
-    if carries_json(&parts.headers) {
-        let limit = if LARGE_BODIES.iter().any(|prefix| is_under(context.path(), prefix)) { 8 } else { 1 } * MEGABYTE;
-        parts.extensions.insert(read_json(body, limit).await?);
-        body = Body::empty();
+/// The address the outermost trusted proxy saw. Each proxy appends one, so whatever the
+/// client wrote itself stands to the left of it.
+fn forwarded_address(headers: &HeaderMap, trusted_proxies: usize) -> Option<IpAddr> {
+    if trusted_proxies == 0 {
+        return None;
     }
+    let values = headers.get_all(FORWARDED_FOR).into_iter().filter_map(|value| value.to_str().ok());
+    let addresses: Vec<&str> = values.flat_map(|list| list.split(',')).collect();
+    addresses[addresses.len().checked_sub(trusted_proxies)?].trim().parse().ok()
+}
+
+/// Without this every client behind the proxy counts as one, and one of them can use up the
+/// logins of all.
+fn warn_of_unknown_proxy(headers: &HeaderMap, trusted_proxies: usize, logger: &Logger) {
+    static ONCE: Once = Once::new();
+    if trusted_proxies == 0 && headers.contains_key(FORWARDED_FOR) {
+        ONCE.call_once(|| {
+            logger.warn("X-Forwarded-For is ignored: set TRUSTED_PROXY_HOPS when a proxy sends it", json!({}));
+        });
+    }
+}
+
+/// Lets a path with a slash at its end find its route, and a `HEAD` the route of its `GET`.
+fn prepare(request: Request, context: &RequestContext) -> Result<Request, Error> {
+    let (mut parts, body) = request.into_parts();
     parts.extensions.insert(context.clone());
     if parts.method == Method::HEAD {
         parts.method = Method::GET;
@@ -105,35 +114,6 @@ async fn prepare(request: Request, context: &RequestContext) -> Result<Request, 
         parts.uri = format!("{path}{query}").parse::<Uri>().map_err(Error::internal)?;
     }
     Ok(Request::from_parts(parts, body))
-}
-
-fn is_under(path: &str, prefix: &str) -> bool {
-    path.strip_prefix(prefix).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-}
-
-fn carries_json(headers: &HeaderMap) -> bool {
-    let content_type = headers.get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    let is_json = content_type.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/json");
-    is_json && (headers.contains_key(CONTENT_LENGTH) || headers.contains_key(TRANSFER_ENCODING))
-}
-
-async fn read_json(body: Body, limit: usize) -> Result<JsonBody, Error> {
-    let raw = match Limited::new(body, limit).collect().await {
-        Ok(body) => body.to_bytes(),
-        Err(error) if error.is::<LengthLimitError>() => {
-            return Err(Error::payload_too_large("payload_too_large", "The request body is larger than the limit.")
-                .with(json!({ "limit": limit })));
-        }
-        Err(_) => return Err(Error::bad_request("incomplete_body", "The request body could not be read.")),
-    };
-    if raw.is_empty() {
-        return Ok(JsonBody { raw, value: Some(json!({})) });
-    }
-    let text = raw.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&raw);
-    match serde_json::from_slice(text) {
-        Ok(value @ (Value::Object(_) | Value::Array(_))) => Ok(JsonBody { value: Some(js::whole_numbers(value)), raw }),
-        _ => Err(Error::bad_request("malformed_json", "The request body is not valid JSON.")),
-    }
 }
 
 /// Writes an error as the one shape the contract promises, and logs it.
@@ -236,8 +216,16 @@ mod tests {
     }
 
     #[test]
-    fn knows_a_path_from_its_neighbour() {
-        assert!(is_under("/api/mcpass/items", "/api/mcpass"));
-        assert!(!is_under("/api/mcpassport", "/api/mcpass"));
+    fn believes_only_what_a_trusted_proxy_wrote() {
+        let mut headers = HeaderMap::new();
+        headers.append(FORWARDED_FOR, HeaderValue::from_static("6.6.6.6, 203.0.113.9"));
+        headers.append(FORWARDED_FOR, HeaderValue::from_static("10.0.0.2"));
+        let seen = |proxies| forwarded_address(&headers, proxies).map(|address| address.to_string());
+        assert_eq!(seen(0), None);
+        assert_eq!(seen(1).as_deref(), Some("10.0.0.2"));
+        assert_eq!(seen(2).as_deref(), Some("203.0.113.9"));
+        assert_eq!(seen(4), None);
+        headers.append(FORWARDED_FOR, HeaderValue::from_static("no address"));
+        assert_eq!(forwarded_address(&headers, 1), None);
     }
 }

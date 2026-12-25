@@ -63,7 +63,10 @@ async fn serve() -> Result<(), String> {
     let (config, logger) = (&state.config, state.logger.clone());
     seed_demo_account(&state).await;
     if config.central_key.is_none() {
-        logger.info("central plugin routes are off: MCCENTRAL_SERVER_API_KEY is not set", json!({}));
+        logger.info("no master key: central plugin routes accept issued keys only", json!({}));
+    }
+    if config.leaves_database_tls_open() {
+        logger.warn("the certificate of the remote database is not checked: set sslmode in DATABASE_URL", json!({}));
     }
 
     let listener = listen(config.port).await?;

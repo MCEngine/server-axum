@@ -8,7 +8,7 @@ mod scopes;
 mod service;
 mod signature;
 
-pub use authenticator::{CentralAuthenticator, CentralCaller, PresentedRequest};
+pub use authenticator::{CentralAuthenticator, CentralCaller, ClaimedKey, PresentedRequest};
 pub use key_material::KeyMaterial;
 pub use repository::ApiKeyRecord;
 pub use scopes::{CentralScope, EVERY_SCOPE, grants, parse_scopes};
