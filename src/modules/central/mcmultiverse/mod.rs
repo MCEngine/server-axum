@@ -5,12 +5,12 @@
 
 use axum::Router;
 
-use super::universe::{self, PageFamily, PageTables, PathNames, page_routes};
+use super::universe::{self, PageFamily, PageTables, PathNames, delete_routes, page_routes};
 use crate::error::Result;
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
-    universe::routes(universe::is_folder_name).merge(page_routes::<Multiverse>(""))
+    universe::routes(universe::is_folder_name).merge(page_routes::<Multiverse>("")).merge(delete_routes::<Multiverse>())
 }
 
 struct Multiverse;

@@ -18,6 +18,32 @@ pub struct PageTables {
     pub equipment_key: &'static [&'static str],
 }
 
+impl PageTables {
+    /// Deletes the pages, equipment, page limits, membership and name of an account, for
+    /// MCRealm in every realm, and ends the session of the server that asks. The row of the
+    /// account stays, because other tables point at it. Answers 409 to a server that does
+    /// not hold the session.
+    pub async fn delete_account(
+        &self,
+        db: &Db,
+        key: &AccountKey,
+        server_id: &str,
+        at: Timestamp,
+    ) -> Result<(), ApiError> {
+        let tx = db.begin().await?;
+        ensure_account(&tx, key, at).await?;
+        if !sessions::release(&tx, key, server_id).await? {
+            return Err(sessions::session_lost());
+        }
+        let shared = ["universe_account_property", "universe_account_membership", "universe_account_names"];
+        for table in [self.inventory, self.enderchest, self.equipment].into_iter().chain(shared) {
+            let rows = sql(format!("delete from {table} where account_type = ? and account_uuid = ?"));
+            tx.execute(rows.bind(&key.account_type).bind(&key.account_uuid)).await?;
+        }
+        Ok(tx.commit().await?)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum PageKind {
     Inventory,

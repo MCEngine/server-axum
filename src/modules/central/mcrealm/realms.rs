@@ -45,6 +45,22 @@ pub async fn list(db: &Db) -> Result<Vec<Realm>> {
     Ok(db.fetch_all(sql(REALMS).push(" order by p.realm_name")).await?)
 }
 
+/// The realms in which an account has pages or equipment stored.
+pub async fn ids_of_account(db: &Db, key: &AccountKey) -> Result<Vec<String>> {
+    #[derive(Deserialize)]
+    struct RealmId {
+        realm_id: String,
+    }
+
+    let tables = ["mcrealm_account_inventory", "mcrealm_account_enderchest", "mcrealm_account_equipment"];
+    let of_table = |table| format!("select realm_id from {table} where account_type = ? and account_uuid = ?");
+    let ids = tables
+        .iter()
+        .fold(sql(tables.map(of_table).join(" union ")), |ids, _| ids.bind(&key.account_type).bind(&key.account_uuid));
+    let ids: Vec<RealmId> = db.fetch_all(ids).await?;
+    Ok(ids.into_iter().map(|id| id.realm_id).collect())
+}
+
 pub async fn require_realm(db: &Db, id: &str) -> Result<Realm> {
     db.fetch_optional(sql(REALMS).push(" where r.id = ?").bind(id)).await?.ok_or_else(no_such_realm)
 }

@@ -168,6 +168,23 @@ every_database! {
         assert_eq!(realm["realm"]["account_uuid"], PLAYER);
     }
 
+    async fn deletes_an_account_in_every_realm(server: TestServer) {
+        create_realm_types(&server).await;
+        create_realm(&server, REALM_A, "global", "a").await;
+        create_realm(&server, REALM_B, "global", "b").await;
+        let account = format!("{BASE}/accounts/player/{PLAYER}");
+        let realms = format!("{account}/realms");
+        assert_eq!(get(&server, &realms).await["realm_ids"], json!([]));
+        post(&server, &format!("{account}/session"), json!({ "server_id": A })).expect(200).await;
+        for path in [format!("{}/inventory/1", pages_of(REALM_A)), format!("{}/equipment", pages_of(REALM_B))] {
+            let page = json!({ "contents": "aW52", "session": { "server_id": A } });
+            put(&server, &path, page).expect(200).await;
+        }
+        assert_eq!(get(&server, &realms).await["realm_ids"].as_array().unwrap().len(), 2);
+        server.delete(&account).with_master_key().json(json!({ "server_id": A })).expect(200).await;
+        assert_eq!(get(&server, &realms).await["realm_ids"], json!([]));
+    }
+
     async fn keeps_pages_apart_per_realm(server: TestServer) {
         create_realm_types(&server).await;
         create_realm(&server, REALM_A, "global", "a").await;

@@ -279,7 +279,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcagents_logs` | counted `id` | Conversations |
 | `mcagents_prompts` | (`account_type`, `account_uuid`, `prompt_id`) | Saved prompts and the tools they may use |
 
-### MCMembership, MCAgentsChat, MCPackage and MCLog
+### MCMembership, MCAgentsChat, MCPackage, MCLog and MCLibs
 
 | Table | Key | Notes |
 |---|---|---|
@@ -287,6 +287,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcmembership_archived` | counted `id` | Where an archived membership goes |
 | `mcagentschat_sessions` | `session_id` | `turns` is a JSON list |
 | `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is text, as the plugin wrote it |
+| `plugin_settings` | (`plugin`, `setting`) | `value` is JSON text. MCLibs encrypts the secret ones, with a key this server never gets |
 | `mclog_logs` | counted `id` | Kept until the plugin asks to delete the entries before a moment |
 | `mclog_embeddings` | (`log_id`, `model_name`) | Goes with the entry. `embedding` is a JSON list. The server compares vectors itself, so no database needs a type for them |
 
@@ -308,6 +309,7 @@ here belong to MCMultiverse and MCRealm.
 | `universe_account_property` | the account | `inventory_page_limit` and `enderchest_page_limit`, 1 by default |
 | `universe_account_session` | the account | The game server that holds the account, and since when |
 | `universe_account_membership` | the account | One `membership_type`, with an optional `expires_at` |
+| `universe_account_names` | the account | `name`, unique inside its `account_type`. It finds an account and is no key of anything |
 | `universe_worlds` | `id`, a UUID | An optional owner, who cannot be deleted while the world is there |
 | `universe_world_property` | `world_id` | `world_name`, the folder (unique), `environment`, `status` `open` or `closed`, and `is_drop_on_death` |
 | `universe_world_access` | `id` | `rule` (`require`, `allow`, `deny`) with a `membership_type` or an account |
@@ -387,6 +389,9 @@ on all four.
 | `028` | Whether items drop on death in a world |
 | `029` | Universes in a realm. Each realm gets `main`, with the worlds it had |
 | `030` | The replaced refresh token of a session |
+| `031` | Names of accounts of MCMultiverse and MCRealm |
+| `032` | The plugin of an open chat session, in place of its mode |
+| `033` | Settings of every plugin |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

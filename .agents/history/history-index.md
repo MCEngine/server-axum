@@ -3,13 +3,14 @@ name: History Index
 description: Reverse-chronological index of all change records for this repository.
 tags:
   - agents/history
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # History Index
 
 ## 2026
 
+- 2026-12-26: [[2026-12-26-account-names|Account Names]]
 - 2026-12-25: [[2026-12-25-realm-universes|Realm Universes]]
 - 2026-12-25: [[2026-12-25-security-audit|Security Audit]]
 - 2026-12-25: [[2026-12-25-account-security|Account Security]]

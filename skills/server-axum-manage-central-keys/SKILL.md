@@ -28,7 +28,7 @@ The server needs no `MCCENTRAL_SERVER_API_KEY` for issued keys. When every game 
 
 1. Pick scopes, comma separated without spaces: `identity`, `economy`, `mcagents`, `mcmembership`,
    `mcagents-chat`, `mcpackage`, `mclog`, `mcstory`, `mcmultiverse`, `mcrealm`, `mcpass`, `mcbackpack`,
-   `mcachievement`, or `'*'` for all.
+   `mcachievement`, `mclibs`, or `'*'` for all.
 
 2. Create the key. A name has up to 64 letters, digits, dots, hyphens or underscores and is used once.
 

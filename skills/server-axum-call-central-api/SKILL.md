@@ -51,6 +51,7 @@ central_server:
 | `/api/mcpass` | `mcpass` | MCPass | `GET /api/mcpass/definitions` |
 | `/api/mcbackpack` | `mcbackpack` | MCBackpack | `GET /api/mcbackpack/backpacks/{uuid}` |
 | `/api/mcachievement` | `mcachievement` | MCAchievement | `GET /api/mcachievement/accounts/{type}/{uuid}/progress` |
+| `/api/mclibs` | `mclibs` | MCLibs, for plugin settings | `GET /api/mclibs/settings/{plugin}` |
 
 Bodies are JSON with `Content-Type: application/json`, at most 64 MB. Do not compress a body.
 

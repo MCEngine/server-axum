@@ -22,7 +22,7 @@ async fn read(State(app): State<AppState>, Params(id): Params<String>) -> Result
         .ok_or_else(|| Error::not_found("session_not_found", "No open chat session."))?;
     Ok(Json(json!({
         "session_id": session.session_id,
-        "mode": session.mode,
+        "plugin": session.plugin,
         "model_id": session.model_id,
         "turns": session.turns(),
         "total_tokens": session.total_tokens,
@@ -41,7 +41,7 @@ fn turn(fields: &mut Fields<'_>) -> Turn {
 async fn save(State(app): State<AppState>, Params(id): Params<String>, body: JsonBody) -> Result<StatusCode> {
     let mut fields = body.fields();
     let session = NewSession {
-        mode: fields.choice("mode", &["CHAT", "ASK"]).required(),
+        plugin: fields.text("plugin").min(1).max(64).required(),
         model_id: fields.text("model_id").max(255).default(String::new()),
         turns: fields.field("turns").list().max(2000).each(|item| item.object(turn).required()).default(Vec::new()),
         total_tokens: fields.int("total_tokens").min(0).default(0),

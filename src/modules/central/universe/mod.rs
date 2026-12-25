@@ -1,7 +1,7 @@
 //! What MCMultiverse and MCRealm share: accounts, the session lock, worlds, chests,
-//! memberships and access rules, and the pages each of them keeps in tables of its own.
+//! names, memberships and access rules, and the pages each of them keeps in tables of its own.
 //!
-//! Accounts and worlds are never deleted, so a row that was seen stays. Every write to a
+//! The rows of `universe_accounts` and the worlds are never deleted, so a row that was seen stays. Every write to a
 //! row that may not be there yet is an upsert, because two servers save at the same time.
 
 mod access_routes;
@@ -10,6 +10,8 @@ mod chests;
 mod contents;
 mod membership_routes;
 mod memberships;
+mod name_routes;
+mod names;
 mod page_routes;
 mod pages;
 mod path;
@@ -19,7 +21,7 @@ mod worlds;
 
 pub use access_routes::{AccessPlace, Place, access_routes};
 pub use accounts::ensure_account;
-pub use page_routes::{PageFamily, page_routes};
+pub use page_routes::{PageFamily, delete_routes, page_routes};
 pub use pages::PageTables;
 pub use path::PathNames;
 pub use routes::{owner, routes};

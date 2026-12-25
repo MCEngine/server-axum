@@ -22,6 +22,7 @@ mod mcrealm;
 mod mcstory;
 mod membership;
 mod packages;
+mod settings;
 pub mod universe;
 
 use axum::{Router, middleware};
@@ -48,6 +49,7 @@ pub fn routes(app: &AppState) -> Router<AppState> {
         ("/api/mcpass", CentralScope::Mcpass, mcpass::routes()),
         ("/api/mcbackpack", CentralScope::Mcbackpack, mcbackpack::routes()),
         ("/api/mcachievement", CentralScope::Mcachievement, mcachievement::routes()),
+        ("/api/mclibs", CentralScope::Mclibs, settings::routes()),
     ];
     families.into_iter().fold(Router::new(), |routes, (prefix, scope, family)| {
         // Its own fallback keeps a wrong path behind the guard too.

@@ -16,13 +16,14 @@ pub enum CentralScope {
     Mcpass,
     Mcbackpack,
     Mcachievement,
+    Mclibs,
 }
 
 /// Grants every family.
 pub const EVERY_SCOPE: &str = "*";
 
 impl CentralScope {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Identity,
         Self::Economy,
         Self::Mcagents,
@@ -36,6 +37,7 @@ impl CentralScope {
         Self::Mcpass,
         Self::Mcbackpack,
         Self::Mcachievement,
+        Self::Mclibs,
     ];
 
     pub fn name(self) -> &'static str {
@@ -53,6 +55,7 @@ impl CentralScope {
             Self::Mcpass => "mcpass",
             Self::Mcbackpack => "mcbackpack",
             Self::Mcachievement => "mcachievement",
+            Self::Mclibs => "mclibs",
         }
     }
 }

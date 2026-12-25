@@ -1,0 +1,24 @@
+---
+name: Account Names
+description: Added names, search and deletion of universe accounts, gave a chat session the plugin it is about, and stored plugin settings.
+tags:
+  - agents/history
+date: 2026-12-26
+related:
+  - "[[2026-12-25-realm-universes]]"
+---
+
+# Account Names
+
+## Changes
+
+- `universe_account_names` (migration 031) and its routes in `src/modules/central/universe/`. Storage stays keyed by type and id; the name is for search only.
+- `DELETE /accounts/{type}/{uuid}` removes the pages, limits, membership, name and session of an account that ended, such as a disbanded party. It needs the session, like every write, and keeps the row in `universe_accounts`, which other plugins refer to.
+- `GET /api/mcrealm/accounts/{type}/{uuid}/realms` tells MCRealm which realms still hold items before it deletes an account.
+- `mcagentschat_sessions` holds `plugin` in place of `mode` (migration 032). MCAgentsChat has no ask mode any more, and a chat sends only the tools of one plugin.
+
+- `plugin_settings` (migration 033), its routes in `src/modules/central/settings/` and the scope `mclibs`. MCLibs keeps the settings of every plugin there, and encrypts the secret ones first.
+
+## Verification
+
+- `cargo fmt --check`, `cargo clippy` and `cargo test` pass on SQLite. The central, constraint and database tests pass on PostgreSQL, MySQL and MariaDB.
