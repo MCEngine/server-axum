@@ -3,6 +3,8 @@
 //! A hash carries its own parameters, `scrypt$N$r$p$salt$hash`, so a higher cost can be
 //! set later while old hashes still verify.
 
+use std::time::Duration;
+
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use scrypt::Params;
@@ -19,6 +21,7 @@ const P: u32 = 1;
 const KEY_LENGTH: usize = 64;
 /// No hash this server made needs more, so a stored one that asks for it is refused.
 const MAX_MEMORY: u64 = 256 * 1024 * 1024;
+const TURN_LIMIT_SECONDS: u64 = 10;
 
 /// A well-formed hash that no password has. Checking against it when there is no account
 /// takes as long as a real check, so the time does not say which addresses are registered.
@@ -72,11 +75,15 @@ fn normalize(password: &str) -> String {
 }
 
 /// Runs scrypt on a thread that may block, since it takes a noticeable part of a second.
-/// A few at a time, or a flood of logins would take all the memory.
+/// A few at a time, or a flood of logins would take all the memory. Who waits too long is
+/// refused, or the queue would grow until nobody signs in.
 async fn derive(password: String, salt: Vec<u8>, params: Params, length: usize) -> Result<Vec<u8>> {
     static TURNS: Semaphore = Semaphore::const_new(4);
-    let _turn = TURNS.acquire().await.map_err(Error::internal)?;
+    let turn = tokio::time::timeout(Duration::from_secs(TURN_LIMIT_SECONDS), TURNS.acquire()).await;
+    let turn = turn.map_err(|_| Error::too_many_requests(TURN_LIMIT_SECONDS as i64))?.map_err(Error::internal)?;
     let work = move || {
+        // Kept until the hash is done, also when the caller has gone.
+        let _turn = turn;
         let mut key = vec![0; length];
         scrypt::scrypt(password.as_bytes(), &salt, &params, &mut key).map(|()| key)
     };

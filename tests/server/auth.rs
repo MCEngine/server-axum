@@ -53,7 +53,7 @@ async fn member(server: &TestServer, owner: &Person, handle: &str, role: &str) -
 const ORG_TOKENS: &str = "/api/v1/orgs/acme/tokens";
 
 every_database! {
-    async fn a_refresh_token_works_once_and_a_reused_one_ends_every_session(server: TestServer) {
+    async fn a_stolen_refresh_token_ends_its_session_and_no_other(server: TestServer) {
         let alice = server.register("alice").await;
         let auth = server.service::<AuthService>();
         assert!(auth.authenticate(&alice.access_token).await.unwrap().is_some());
@@ -64,8 +64,15 @@ every_database! {
         auth.logout(&next.session_id).await.unwrap();
         assert!(auth.authenticate(&next.access_token).await.unwrap().is_none());
 
-        assert_eq!(auth.refresh(&next.refresh_token).await.unwrap_err().code(), Some("refresh_token_reused"));
-        assert!(auth.authenticate(&other.access_token).await.unwrap().is_none());
+        assert_eq!(auth.refresh(&next.refresh_token).await.unwrap_err().code(), Some("invalid_refresh_token"));
+        assert!(auth.authenticate(&other.access_token).await.unwrap().is_some());
+
+        let third = auth.login("alice@example.com", PASSWORD, Device::default()).await.unwrap();
+        let taken = auth.refresh(&third.refresh_token).await.unwrap();
+        server.clock.set(server.state.now().plus_seconds(31));
+        assert_eq!(auth.refresh(&third.refresh_token).await.unwrap_err().code(), Some("refresh_token_reused"));
+        assert!(auth.authenticate(&taken.access_token).await.unwrap().is_none());
+        assert!(auth.authenticate(&other.access_token).await.unwrap().is_some());
     }
 
     async fn an_api_token_works_until_it_expires_or_is_revoked(server: TestServer) {
@@ -130,7 +137,7 @@ every_database! {
         assert_eq!([one.is_ok(), other.is_ok()].iter().filter(|&&ok| ok).count(), 1);
     }
 
-    async fn signing_out_ends_the_session_and_a_captured_token_ends_them_all(server: TestServer) {
+    async fn signing_out_ends_this_session_and_no_other(server: TestServer) {
         let registered = server.post("/api/v1/auth/register").json(registration("alice")).send().await;
         let access = registered.json()["access_token"].clone();
         let other = sign_in(&server, "alice", "phone").await;
@@ -143,8 +150,37 @@ every_database! {
         server.get("/api/v1/me").bearer(text(&other["access_token"])).expect(200).await;
 
         let replay = server.post("/api/v1/auth/refresh").header("cookie", &cookie_of(&registered));
-        replay.expect_error(401, "refresh_token_reused").await;
-        server.get("/api/v1/me").bearer(text(&other["access_token"])).expect(401).await;
+        replay.expect_error(401, "invalid_refresh_token").await;
+        server.get("/api/v1/me").bearer(text(&other["access_token"])).expect(200).await;
+    }
+
+    async fn signing_out_needs_only_the_cookie(server: TestServer) {
+        let registered = server.post("/api/v1/auth/register").json(registration("alice")).send().await;
+        let cookie = cookie_of(&registered);
+        let left = server.post("/api/v1/auth/logout").header("cookie", &cookie).send().await;
+        assert!(left.status == 204 && left.header("set-cookie").unwrap().starts_with("mcpm_refresh=;"));
+        server.post("/api/v1/auth/refresh").header("cookie", &cookie).expect(401).await;
+        server.post("/api/v1/auth/logout").expect(204).await;
+    }
+
+    async fn a_new_password_signs_the_other_devices_out(server: TestServer) {
+        let alice = server.register("alice").await;
+        let phone = sign_in(&server, "alice", "phone").await;
+        let change = |current: &str, next: &str| {
+            let body = json!({ "currentPassword": current, "newPassword": next });
+            server.put("/api/v1/me/password").by(&alice).json(body)
+        };
+        change("not the password", "another long passphrase").expect_error(403, "wrong_password").await;
+        change(PASSWORD, "short").expect_error(400, "validation_failed").await;
+        change(PASSWORD, "another long passphrase").expect(204).await;
+        server.get("/api/v1/me").by(&alice).expect(200).await;
+        server.get("/api/v1/me").bearer(text(&phone["access_token"])).expect(401).await;
+        let login = |password: &str| {
+            let body = json!({ "email": "alice@example.com", "password": password });
+            server.post("/api/v1/auth/login").json(body)
+        };
+        login(PASSWORD).expect_error(401, "invalid_credentials").await;
+        login("another long passphrase").expect(200).await;
     }
 
     async fn every_device_has_its_own_session(server: TestServer) {
@@ -289,6 +325,27 @@ async fn tells_nobody_which_part_of_a_login_was_wrong() {
 }
 
 #[tokio::test]
+async fn limits_the_passwords_one_address_tries() {
+    let server = TestServer::with(&[("TRUSTED_PROXY_HOPS", "1")]).await;
+    let guess = |from: &str| {
+        let body = json!({ "email": "nobody", "password": "x" });
+        server.post("/api/v1/auth/login").header("x-forwarded-for", from).json(body)
+    };
+    for n in 0..20 {
+        guess(&format!("6.6.6.{n}, 203.0.113.9")).expect(400).await;
+    }
+    guess("203.0.113.9").expect_error(429, "rate_limited").await;
+    guess("203.0.113.10").expect(400).await;
+}
+
+#[tokio::test]
+async fn closes_registration_when_told_to() {
+    let server = TestServer::with(&[("REGISTRATION_ENABLED", "false")]).await;
+    let request = server.post("/api/v1/auth/register").json(registration("alice"));
+    request.expect_error(403, "registration_closed").await;
+}
+
+#[tokio::test]
 async fn refuses_a_short_password_and_a_wrong_token_request() {
     let server = TestServer::with(&[]).await;
     let mut short = registration("bob");
@@ -363,8 +420,8 @@ async fn a_public_route_needs_no_credential_and_ignores_a_strange_one() {
 }
 
 #[tokio::test]
-async fn a_forwarded_address_of_any_length_opens_a_session() {
-    let server = TestServer::with(&[]).await;
+async fn a_session_remembers_no_address_that_is_none() {
+    let server = TestServer::with(&[("TRUSTED_PROXY_HOPS", "1")]).await;
     let answer = server.post("/api/v1/auth/register").header("x-forwarded-for", &"1".repeat(46));
     let access = answer.json(registration("alice")).expect(201).await["access_token"].clone();
     let list = server.get("/api/v1/me/sessions").bearer(text(&access)).expect(200).await;

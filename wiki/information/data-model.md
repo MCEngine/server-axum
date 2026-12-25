@@ -109,6 +109,7 @@ One row for each signed-in device.
 | `id` | id, key | |
 | `account_id` | id | Goes with the account |
 | `refresh_token_hash` | `char(64)`, unique | SHA-256. Access tokens are not stored |
+| `previous_refresh_token_hash` | `char(64)`, index | The hash that the last refresh replaced. A token that comes back is known by it |
 | `device_label` | `varchar(64)`, null | |
 | `user_agent` | text, null | |
 | `ip_last_seen` | `varchar(45)`, null | |
@@ -380,6 +381,7 @@ on all four.
 | `020` | MCAchievement |
 | `021` | 50 characters for `account_type` of MCEconomy and MCAgents |
 | `022` | Long text on MySQL and MariaDB for news, product descriptions, changelogs, stories, market items, conversations, chat sessions, the log, the knowledge pages and their vectors |
+| `030` | The replaced refresh token of a session |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.
