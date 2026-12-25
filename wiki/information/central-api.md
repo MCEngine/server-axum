@@ -402,7 +402,7 @@ Under `/api/mcachievement`, with camelCase fields.
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `GET` | `/accounts/{type}/{uuid}/progress` | | `{progress: [{achievementId, tier, unlockedAt}]}`, empty for an unknown account |
-| `PUT` | `/accounts/{type}/{uuid}/progress` | the same | `204`; replaces everything the account had |
+| `PUT` | `/accounts/{type}/{uuid}/progress` | the same | `204`; adds to what the account has. The higher `tier` and the earlier `unlockedAt` stay, and so does every record that is not named |
 
 `achievementId` has 1 to 128 characters and is in the list once. `tier` is 0 or more. `unlockedAt` is in milliseconds
 since 1970, or `null` for one that is not unlocked.
