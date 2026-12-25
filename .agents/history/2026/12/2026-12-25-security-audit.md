@@ -21,6 +21,7 @@ related:
 - Sources: any account could fill the disk and the memory with mirrored files. They are in the database now (migration 026), are deleted after a day, and have limits.
 - Fleet: a report deleted an install that was asked for, and one at the same moment undid a deletion.
 - Catalogue: a deleted product kept its files and its share of the quota, a channel lost its latest version, and a token without `artifact:read` read private products.
+- Jars: a crafted jar showed the checks another directory than Java reads.
 
 ## Verification
 

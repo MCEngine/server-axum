@@ -9,6 +9,10 @@ const EOCD_MIN_SIZE: usize = 22;
 const EOCD_MAX_COMMENT: usize = 0xffff;
 const CENTRAL_SIGNATURE: u32 = 0x0201_4b50;
 const CENTRAL_HEADER_SIZE: usize = 46;
+/// What the zip64 format writes in place of a number that is in another record. Two
+/// readers may disagree about such a file, and no jar this small needs it.
+const ZIP64_COUNT: u16 = 0xffff;
+const ZIP64_SIZE: u32 = 0xffff_ffff;
 const LOCAL_SIGNATURE: u32 = 0x0403_4b50;
 
 /// Unix mode bits, in the high half of the external attributes, marking a symlink.
@@ -49,12 +53,21 @@ pub fn read_central_directory(bytes: &[u8]) -> Result<ZipDirectory, ZipFormatErr
         return Err(past_end());
     }
 
+    // Java looks for the directory right before its end record, whatever the offset says.
+    // Where the two differ, the checks would read another directory than the server does.
+    if offset + size != eocd || count == ZIP64_COUNT || [size, offset].contains(&(ZIP64_SIZE as usize)) {
+        return Err(ZipFormatError("The central directory is not right before its end record.".into()));
+    }
+
     let mut cursor = offset;
     let mut entries = Vec::new();
     for index in 0..count {
         let (entry, next) = read_entry(bytes, cursor, index)?;
         entries.push(entry);
         cursor = next;
+    }
+    if cursor != eocd {
+        return Err(ZipFormatError("The central directory holds more than its entries.".into()));
     }
     let total_uncompressed_size = entries.iter().map(|entry| entry.uncompressed_size).sum();
     Ok(ZipDirectory { entries, total_uncompressed_size })
@@ -69,6 +82,10 @@ fn read_entry(bytes: &[u8], start: usize, index: u16) -> Result<(ZipEntry, usize
     }
     let long = |at| u32_at(header, at).ok_or_else(mid_entry);
     let short = |at| u16_at(header, at).map(usize::from).ok_or_else(mid_entry);
+
+    if [long(20)?, long(24)?].contains(&ZIP64_SIZE) {
+        return Err(ZipFormatError(format!("Entry {index} is in the zip64 format.")));
+    }
 
     let name_start = start + CENTRAL_HEADER_SIZE;
     let name_end = name_start + short(28)?;
@@ -88,7 +105,8 @@ fn read_entry(bytes: &[u8], start: usize, index: u16) -> Result<(ZipEntry, usize
 }
 
 /// The record is last, but a comment of up to 64 KiB may follow it, so it is searched
-/// for backwards.
+/// for backwards. Its comment has to end with the file, so a second record inside the
+/// comment is not taken for the real one.
 fn find_end_of_central_directory(bytes: &[u8]) -> Result<usize, ZipFormatError> {
     let latest = bytes
         .len()
@@ -96,7 +114,10 @@ fn find_end_of_central_directory(bytes: &[u8]) -> Result<usize, ZipFormatError> 
         .ok_or_else(|| ZipFormatError("The file is too short to be a zip archive.".into()))?;
     (latest.saturating_sub(EOCD_MAX_COMMENT)..=latest)
         .rev()
-        .find(|&at| u32_at(bytes, at) == Some(EOCD_SIGNATURE))
+        .find(|&at| {
+            let comment = u16_at(bytes, at + 20).map(usize::from);
+            u32_at(bytes, at) == Some(EOCD_SIGNATURE) && comment == Some(bytes.len() - at - EOCD_MIN_SIZE)
+        })
         .ok_or_else(|| ZipFormatError("No end-of-central-directory record was found.".into()))
 }
 
@@ -145,6 +166,52 @@ mod tests {
         assert_eq!(read_central_directory(&eocd).unwrap_err().0, "The central directory ends mid-entry.");
         eocd[12] = 0xff;
         assert!(read_central_directory(&eocd).unwrap_err().0.contains("past the end"));
+    }
+
+    /// An archive with these entry names, and nothing in them.
+    fn archive(names: &[&str]) -> Vec<u8> {
+        let mut bytes = LOCAL_SIGNATURE.to_le_bytes().to_vec();
+        let offset = bytes.len();
+        for name in names {
+            let mut header = [0; CENTRAL_HEADER_SIZE];
+            header[..4].copy_from_slice(&CENTRAL_SIGNATURE.to_le_bytes());
+            header[28] = name.len() as u8;
+            bytes.extend(header);
+            bytes.extend(name.as_bytes());
+        }
+        let size = bytes.len() - offset;
+        let mut eocd = [0; EOCD_MIN_SIZE];
+        eocd[..4].copy_from_slice(&EOCD_SIGNATURE.to_le_bytes());
+        eocd[10] = names.len() as u8;
+        eocd[12] = size as u8;
+        eocd[16] = offset as u8;
+        bytes.extend(eocd);
+        bytes
+    }
+
+    #[test]
+    fn reads_only_the_directory_java_reads() {
+        assert_eq!(read_central_directory(&archive(&["a", "b"])).unwrap().entries.len(), 2);
+        // A comment that ends with the file is fine.
+        let mut commented = archive(&["a"]);
+        let comment_length = commented.len() - 2;
+        commented[comment_length] = 2;
+        commented.extend(b"hi");
+        assert!(read_central_directory(&commented).is_ok());
+        commented.push(b'!');
+        assert!(read_central_directory(&commented).is_err());
+
+        // The offset names a harmless directory, and the real one is before the end record.
+        let (good, bad) = (archive(&["a"]), archive(&["../b"]));
+        let mut both = good[..good.len() - EOCD_MIN_SIZE].to_vec();
+        both.extend(&bad[4..bad.len() - EOCD_MIN_SIZE]);
+        both.extend(&good[good.len() - EOCD_MIN_SIZE..]);
+        assert!(read_central_directory(&both).unwrap_err().0.contains("not right before"));
+        // One entry is not counted.
+        let mut hidden = archive(&["a", "../b"]);
+        let count = hidden.len() - EOCD_MIN_SIZE + 10;
+        hidden[count] = 1;
+        assert!(read_central_directory(&hidden).unwrap_err().0.contains("more than its entries"));
     }
 
     #[test]

@@ -57,6 +57,9 @@ without its file.
 | Two requests at once count once | `cargo test --test server two_requests_at_once_count_once` |
 | No path leads out of the storage folder | `cargo test --lib leaves_no_file_of_a_refused_stream_and_no_way_out_of_the_root` |
 
+The directory has to lie right before the end record, as Java reads it, and hold exactly the entries it declares. A file
+where the two could differ, and a zip64 file, is refused, so the checks see what the server will load.
+
 ## Ask Before You Change
 
 - Any of the limits of check 6, because a real jar was refused. Bring the jar.
