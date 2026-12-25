@@ -60,5 +60,3 @@ the operator and may be private.
 - **Which files were fetched is in memory.** After a restart a source is `404`, and its file stays in the storage.
 - **There is no rate limit.** A token with `artifact:read` can make the server fetch and store files again and again,
   and no quota counts them.
-- **IPv6 addresses that stand for an IPv4 one behind a gateway**, `64:ff9b::/96` and `2002::/16`, count as public. It
-  matters only in a network with such a gateway.
