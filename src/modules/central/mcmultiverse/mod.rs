@@ -10,7 +10,7 @@ use crate::error::Result;
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
-    universe::routes().merge(page_routes::<Multiverse>(""))
+    universe::routes(universe::is_folder_name).merge(page_routes::<Multiverse>(""))
 }
 
 struct Multiverse;

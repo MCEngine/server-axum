@@ -271,6 +271,11 @@ Routes on both prefixes:
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
 | `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. `409 world_leased_elsewhere` when another [instance](#instances) has the world loaded |
 
+The `world_name` of `/worlds` is the folder of the world. It has at most 255 characters. Under `/api/mcmultiverse` it is
+one name of letters, digits, `_` and `-`, with single dots between them. Under `/api/mcrealm` it may also be a path of
+such names, as `realms/season/main/farm`. In a path of `by-name`, write a slash as `%2F`. Names that differ only in case
+are the same name, for worlds, realms and universes.
+
 A rule is `{rule: "require", membership_type}`, or `{rule: "allow", account_type, account_uuid}`, or the same with
 `"deny"`. The check goes in this order:
 
@@ -296,7 +301,7 @@ Every write names its `session`: `{server_id, release?}`. The server must hold t
 is `409 session_lost` and nothing is written. `release: true` ends the session with the write. So a game server that
 stalled and lost a player cannot write old items over new ones. `server_id` is a UUID the game server makes at each
 start. Something that changes the pages of an account that is offline takes the session first.
- Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
+Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
 
 MCRealm only:
 
@@ -310,8 +315,19 @@ MCRealm only:
 | `POST` | `/realms/{realm_id}/open`, `/realms/{realm_id}/close` | | `{realm}`; `404 realm_not_found`. Closing keeps every page |
 | `GET` / `PUT` / `POST` / `DELETE` | `/realms/{realm_id}/access/rules` | as for worlds | `{rules}` |
 | `GET` | `/realms/{realm_id}/access/{type}/{uuid}` | | `{access}`, decided as for worlds by the status and rules of the realm |
-| `PUT` / `DELETE` | `/realms/{realm_id}/worlds/{world_id}` | | `204`; a world sits in one realm, so `PUT` moves it |
-| `GET` | `/worlds/{world_id}/realm` | | `{realm}`; `404 world_not_in_realm` |
+| `GET` | `/universes` | | `{universes}` of every realm, each with `realm_id` and `universe_name` |
+| `POST` | `/realms/{realm_id}/universes` | `{id?, universe_name}` | `201 {universe}`; `404 realm_not_found`; `409 universe_name_taken` or `universe_exists` |
+| `DELETE` | `/realms/{realm_id}/universes/{universe_id}` | | `204`; `404 universe_not_found`; `409 universe_not_empty` while a world is in it, `409 universe_is_main` for `main` |
+| `PUT` | `/universes/{universe_id}/worlds/{world_id}` | `{world_name}`, one folder name of at most 64 characters | `204`; a world sits in one universe, so `PUT` moves it. `404 universe_not_found` or `world_not_found`; `409 world_name_taken` |
+| `GET` | `/universe-worlds` | | `{worlds}`, every world that is in a universe: `{world_id, universe_id, realm_id, world_name}` |
+| `GET` | `/worlds/{world_id}/universe` | | `{universe, world_name}`; `404 world_not_in_universe` |
+| `GET` | `/worlds/{world_id}/realm` | | `{realm}` of the universe of the world; `404 world_not_in_realm` |
+
+A realm holds universes, and a universe holds worlds. A new realm has the universe `main`. `world_name` in a universe is
+the name players use, so two universes may each have a `farm`. `world_name` of `/worlds` is the folder on the disk, and
+no two worlds of the network share it.
+
+The name of a realm or a universe has 1 to 64 letters, digits, `_` and `-`, and starts with a letter or a digit.
 
 The access of a realm and of a world are checked on their own. MCRealm asks for both.
 

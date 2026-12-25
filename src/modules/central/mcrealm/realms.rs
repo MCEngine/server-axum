@@ -1,11 +1,12 @@
-//! Realms, with one name each, and the worlds in them. A realm is never deleted.
+//! Realms, with one name each. A realm is never deleted.
 
 use serde::{Deserialize, Serialize};
 
+use super::universes;
 use crate::db::{Db, insert, is_unique_violation, sql, update};
 use crate::error::{Error, Result};
 use crate::modules::central::http::AccountKey;
-use crate::modules::central::universe::{ensure_account, require_world};
+use crate::modules::central::universe::ensure_account;
 use crate::util::clock::Timestamp;
 
 /// A realm as the routes show it. Only a personal one has an owner.
@@ -77,6 +78,7 @@ pub async fn create(db: &Db, new: &NewRealm, at: Timestamp) -> Result<Realm> {
         .set("created_at", at)
         .set("updated_at", at);
     tx.execute(property).await.map_err(name_taken)?;
+    universes::add_main(&tx, &new.id, at).await?;
     let realm = require_realm(&tx, &new.id).await?;
     tx.commit().await?;
     Ok(realm)
@@ -105,31 +107,13 @@ pub async fn set_status(db: &Db, id: &str, status: &str, at: Timestamp) -> Resul
     require_realm(db, id).await
 }
 
-/// Puts a world in a realm, and so out of any other.
-pub async fn assign_world(db: &Db, realm_id: &str, world_id: &str, at: Timestamp) -> Result<()> {
-    require_realm(db, realm_id).await?;
-    require_world(db, world_id).await?;
-    let row = insert("mcrealm_realm_world")
-        .set("world_id", world_id)
-        .set("realm_id", realm_id)
-        .set("created_at", at)
-        .or_update(&["world_id"], &["realm_id", "created_at"]);
-    db.execute(row).await?;
-    Ok(())
-}
-
-pub async fn unassign_world(db: &Db, realm_id: &str, world_id: &str) -> Result<()> {
-    let remove =
-        sql("delete from mcrealm_realm_world where realm_id = ? and world_id = ?").bind(realm_id).bind(world_id);
-    if db.execute(remove).await? == 0 {
-        return Err(Error::not_found("world_not_in_realm", "This world is not in this realm."));
-    }
-    Ok(())
-}
-
 pub async fn realm_of_world(db: &Db, world_id: &str) -> Result<Realm> {
-    let realm =
-        sql(REALMS).push(" join mcrealm_realm_world w on w.realm_id = r.id where w.world_id = ?").bind(world_id);
+    let realm = sql(REALMS)
+        .push(
+            " join mcrealm_universes u on u.realm_id = r.id join mcrealm_universe_worlds w on w.universe_id = u.id \
+         where w.world_id = ?",
+        )
+        .bind(world_id);
     let realm = db.fetch_optional(realm).await?;
     realm.ok_or_else(|| Error::not_found("world_not_in_realm", "This world is in no realm."))
 }

@@ -308,7 +308,7 @@ here belong to MCMultiverse and MCRealm.
 | `universe_account_session` | the account | The game server that holds the account, and since when |
 | `universe_account_membership` | the account | One `membership_type`, with an optional `expires_at` |
 | `universe_worlds` | `id`, a UUID | An optional owner, who cannot be deleted while the world is there |
-| `universe_world_property` | `world_id` | `world_name` (unique), `environment`, `status` `open` or `closed`, and `is_drop_on_death` |
+| `universe_world_property` | `world_id` | `world_name`, the folder (unique), `environment`, `status` `open` or `closed`, and `is_drop_on_death` |
 | `universe_world_access` | `id` | `rule` (`require`, `allow`, `deny`) with a `membership_type` or an account |
 | `universe_world_chest` | `id` | One block, unique by `world_id`, `x`, `y`, `z`. A double chest is two rows |
 
@@ -324,7 +324,8 @@ here belong to MCMultiverse and MCRealm.
 | `mcrealm_realms` | `id`, a UUID | A type and an optional owner |
 | `mcrealm_realm_property` | `realm_id` | `realm_name` (unique), `display_name`, `status` |
 | `mcrealm_realm_access` | `id` | As `universe_world_access` |
-| `mcrealm_realm_world` | `world_id` | So a world is in one realm |
+| `mcrealm_universes` | `id`, a UUID | `universe_name`, unique in its realm. A new realm gets `main` |
+| `mcrealm_universe_worlds` | `world_id` | So a world is in one universe. `world_name`, unique in its universe |
 | `mcrealm_instances` | `server_id` | Address, `max_worlds`, `heartbeat_at` |
 | `mcrealm_world_leases` | `world_id` | So one instance loads a world. `server_id`, `expires_at` |
 | `mcrealm_transfer_tickets` | `ticket_hash`, a SHA-256 | Who may arrive where until when. Deleted when used or too old |
@@ -381,6 +382,9 @@ on all four.
 | `020` | MCAchievement |
 | `021` | 50 characters for `account_type` of MCEconomy and MCAgents |
 | `022` | Long text on MySQL and MariaDB for news, product descriptions, changelogs, stories, market items, conversations, chat sessions, the log, the knowledge pages and their vectors |
+| `023` to `027` | Unique keys and columns that keep two servers from writing one thing twice, for MCEconomy, MCBackpack, mirrors and skills, and an index for MCLog |
+| `028` | Whether items drop on death in a world |
+| `029` | Universes in a realm. Each realm gets `main`, with the worlds it had |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

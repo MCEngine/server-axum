@@ -189,4 +189,23 @@ mod data_moves {
         )
         .await;
     }
+
+    #[tokio::test]
+    async fn worlds_of_a_realm_come_into_its_main_universe() {
+        let at = "'2026-01-01 00:00:00', '2026-01-01 00:00:00'";
+        on_each(
+            "028-world-drop-on-death",
+            &[
+                &format!("insert into mcrealm_realm_types (id, system_code, display_name, created_at, updated_at) values (1, 'global', 'G', {at})"),
+                &format!("insert into mcrealm_realms (id, realm_type_id, created_at, updated_at) values ('r1', 1, {at})"),
+                &format!("insert into universe_worlds (id, created_at, updated_at) values ('w1', {at})"),
+                &format!("insert into universe_world_property (world_id, world_name, created_at, updated_at) values ('w1', 'farm', {at})"),
+                "insert into mcrealm_realm_world (world_id, realm_id, created_at) values ('w1', 'r1', '2026-01-01 00:00:00')",
+            ],
+            "select w.world_id, w.world_name, u.realm_id, u.universe_name from mcrealm_universe_worlds w \
+             join mcrealm_universes u on u.id = w.universe_id",
+            json!([{ "world_id": "w1", "world_name": "farm", "realm_id": "r1", "universe_name": "main" }]),
+        )
+        .await;
+    }
 }

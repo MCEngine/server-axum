@@ -15,15 +15,16 @@ updated: 2026-12-25
 
 - `/api/v1`: `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`: complete, see [[repository-map]]
 - Central routes of every plugin family, with MCPass, MCBackpack and MCAchievement, and the brain: complete
-- Migrations 001 to 028 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
+- Migrations 001 to 029 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
 - Container image: written, never built, see [[container-image]]
 
 ## Build and Test Health
 
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
-| Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-24 |
-| Tests, four databases | `cargo test` | pass, 813 tests | 2026-12-24 |
+| Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-25 |
+| Tests, SQLite | `cargo test` | pass, 880 tests | 2026-12-25 |
+| Tests, PostgreSQL, MySQL, MariaDB | `cargo test` with `TEST_*` | pass before migrations 023 to 029; not run since | 2026-12-24 |
 | Audit | `cargo audit` | nothing reported | 2026-12-24 |
 
 ## Last Change

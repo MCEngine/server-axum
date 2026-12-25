@@ -34,12 +34,23 @@ pub struct NewWorld {
 const WORLDS: &str = "select w.id, p.world_name, p.environment, p.status, p.is_drop_on_death, \
     w.account_type, w.account_uuid, w.created_at, p.updated_at from universe_worlds w join universe_world_property p on p.world_id = w.id";
 
+/// Whether a text is the name of one folder. No part between dots is empty, so it is never
+/// `..` and never hidden.
+pub fn is_folder_name(name: &str) -> bool {
+    let is_part = |part: &str| {
+        !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    };
+    name.split('.').all(is_part)
+}
+
 pub async fn list(db: &Db) -> Result<Vec<World>> {
     Ok(db.fetch_all(sql(WORLDS).push(" order by p.world_name")).await?)
 }
 
+/// Two names that differ only in case are one, as they are for the game server.
 pub async fn find_by_name(db: &Db, name: &str) -> Result<World> {
-    let world = db.fetch_optional(sql(WORLDS).push(" where p.world_name = ?").bind(name)).await?;
+    let world =
+        db.fetch_optional(sql(WORLDS).push(" where lower(p.world_name) = ?").bind(name.to_ascii_lowercase())).await?;
     world.ok_or_else(no_such_world)
 }
 
@@ -107,6 +118,6 @@ async fn change(db: &Db, id: &str, column: &'static str, value: impl Into<Value>
     require_world(db, id).await
 }
 
-fn no_such_world() -> Error {
+pub fn no_such_world() -> Error {
     Error::not_found("world_not_found", "No such world.")
 }

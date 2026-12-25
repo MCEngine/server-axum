@@ -1,11 +1,11 @@
-//! The routes of realm types and realms, and the pages an account has in each realm.
+//! The routes of realm types, realms and their universes, and the pages an account has in each realm.
 
 use std::sync::LazyLock;
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use regex::Regex;
 use serde_json::{Value, json};
@@ -13,17 +13,19 @@ use uuid::Uuid;
 
 use super::realm_types;
 use super::realms::{self, NewRealm, RealmEdit};
+use super::universes;
 use crate::error::{Error, Result};
 use crate::http::{JsonBody, Validated};
 use crate::modules::central::access::RuleTable;
 use crate::modules::central::http::uuid;
 use crate::modules::central::universe::{
-    AccessPlace, PageFamily, PageTables, PathNames, Place, access_routes, owner, page_routes,
+    AccessPlace, PageFamily, PageTables, PathNames, Place, access_routes, is_folder_name, owner, page_routes,
 };
 use crate::state::AppState;
 
 static SYSTEM_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[a-z][a-z0-9_]{0,49}$").expect("a pattern"));
-static REALM_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_\-]{0,63}$").expect("a pattern"));
+static REALM_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_\-]{0,63}$").expect("a pattern"));
 
 pub fn routes() -> Router<AppState> {
     let set_status =
@@ -35,7 +37,12 @@ pub fn routes() -> Router<AppState> {
         .route("/realms/{realmId}", get(read_realm).patch(edit_realm))
         .route("/realms/{realmId}/open", set_status("open"))
         .route("/realms/{realmId}/close", set_status("closed"))
-        .route("/realms/{realmId}/worlds/{worldId}", put(assign_world).delete(unassign_world))
+        .route("/realms/{realmId}/universes", post(create_universe))
+        .route("/realms/{realmId}/universes/{universeId}", delete(delete_universe))
+        .route("/universes", get(list_universes))
+        .route("/universes/{universeId}/worlds/{worldId}", put(assign_world))
+        .route("/universe-worlds", get(list_world_places))
+        .route("/worlds/{worldId}/universe", get(read_universe_of_world))
         .route("/worlds/{worldId}/realm", get(read_realm_of_world))
         .merge(access_routes::<RealmPlace>("/realms/{realmId}"))
         .merge(page_routes::<RealmPages>("/realms/{realmId}"))
@@ -142,14 +149,43 @@ async fn set_realm_status(State(app): State<AppState>, path: PathNames, status: 
     Ok(Json(json!({ "realm": realm })))
 }
 
-async fn assign_world(State(app): State<AppState>, path: PathNames) -> Result<StatusCode> {
-    realms::assign_world(&app.db, &path.uuid("realmId")?, &path.uuid("worldId")?, app.now()).await?;
+async fn list_universes(State(app): State<AppState>) -> Result<Json<Value>> {
+    Ok(Json(json!({ "universes": universes::list(&app.db).await? })))
+}
+
+async fn create_universe(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Response> {
+    let realm_id = path.uuid("realmId")?;
+    let mut fields = body.fields();
+    let id = uuid(fields.text("id")).optional().unwrap_or_else(|| Uuid::new_v4().to_string());
+    let name = fields.text("universe_name").matches(&REALM_NAME, "Not a universe name.").required();
+    fields.strict();
+    fields.finish()?;
+    let universe = universes::create(&app.db, &id, &realm_id, &name, app.now()).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "universe": universe }))).into_response())
+}
+
+async fn delete_universe(State(app): State<AppState>, path: PathNames) -> Result<StatusCode> {
+    universes::delete(&app.db, &path.uuid("realmId")?, &path.uuid("universeId")?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn unassign_world(State(app): State<AppState>, path: PathNames) -> Result<StatusCode> {
-    realms::unassign_world(&app.db, &path.uuid("realmId")?, &path.uuid("worldId")?).await?;
+async fn assign_world(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<StatusCode> {
+    let (universe_id, world_id) = (path.uuid("universeId")?, path.uuid("worldId")?);
+    let mut fields = body.fields();
+    let name = fields.text("world_name").max(64).check(|name| is_folder_name(name), "Not a world name.").required();
+    fields.strict();
+    fields.finish()?;
+    universes::assign_world(&app.db, &universe_id, &world_id, &name, app.now()).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_world_places(State(app): State<AppState>) -> Result<Json<Value>> {
+    Ok(Json(json!({ "worlds": universes::list_places(&app.db).await? })))
+}
+
+async fn read_universe_of_world(State(app): State<AppState>, path: PathNames) -> Result<Json<Value>> {
+    let (universe, world_name) = universes::universe_of_world(&app.db, &path.uuid("worldId")?).await?;
+    Ok(Json(json!({ "universe": universe, "world_name": world_name })))
 }
 
 async fn read_realm_of_world(State(app): State<AppState>, path: PathNames) -> Result<Json<Value>> {

@@ -4,14 +4,11 @@
 //! Where a body and a path are both wrong, the answer names the one that is read first
 //! here, as it always did.
 
-use std::sync::LazyLock;
-
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use regex::Regex;
 use serde_json::{Value, json};
 
 use super::access_routes::{AccessPlace, Place, access_routes};
@@ -27,9 +24,12 @@ use crate::modules::central::access::RuleTable;
 use crate::modules::central::http::{AccountKey, account_type, uuid};
 use crate::state::AppState;
 
-static WORLD_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_\-.]{1,64}$").expect("a pattern"));
+/// Tells which names of worlds a plugin has. The name is the folder of the world.
+type NameRule = fn(&str) -> bool;
 
-pub fn routes() -> Router<AppState> {
+const MAX_WORLD_NAME: usize = 255;
+
+pub fn routes(is_world_name: NameRule) -> Router<AppState> {
     let set_status =
         |status: &'static str| post(move |app: State<AppState>, path: PathNames| set_world_status(app, path, status));
     Router::new()
@@ -37,8 +37,11 @@ pub fn routes() -> Router<AppState> {
         .route("/accounts/{accountType}/{accountUuid}/property", patch(set_limits))
         .route("/accounts/{accountType}/{accountUuid}/session", post(acquire_session).delete(release_session))
         .route("/worlds", get(list_worlds))
-        .route("/worlds/by-name/{name}", get(read_world_by_name))
-        .route("/worlds/{worldId}", get(read_world).put(save_world))
+        .route("/worlds/by-name/{name}", get(move |app, path| read_world_by_name(app, path, is_world_name)))
+        .route(
+            "/worlds/{worldId}",
+            get(read_world).put(move |app, path, body| save_world(app, path, body, is_world_name)),
+        )
         .route("/worlds/{worldId}/open", set_status("open"))
         .route("/worlds/{worldId}/close", set_status("closed"))
         .route("/worlds/{worldId}/drop-on-death", put(set_drop_on_death))
@@ -126,9 +129,13 @@ async fn list_worlds(State(app): State<AppState>) -> Result<Json<Value>> {
     Ok(Json(json!({ "worlds": worlds::list(&app.db).await? })))
 }
 
-async fn read_world_by_name(State(app): State<AppState>, path: PathNames) -> Result<Json<Value>> {
+async fn read_world_by_name(
+    State(app): State<AppState>,
+    path: PathNames,
+    is_world_name: NameRule,
+) -> Result<Json<Value>> {
     let name = path.text("name");
-    if !WORLD_NAME.is_match(name) {
+    if name.len() > MAX_WORLD_NAME || !is_world_name(name) {
         return Err(Error::bad_request("invalid_world_name", "name is not a world name."));
     }
     Ok(Json(json!({ "world": worlds::find_by_name(&app.db, name).await? })))
@@ -138,11 +145,20 @@ async fn read_world(State(app): State<AppState>, path: PathNames) -> Result<Json
     Ok(Json(json!({ "world": worlds::require_world(&app.db, &path.uuid("worldId")?).await? })))
 }
 
-async fn save_world(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+async fn save_world(
+    State(app): State<AppState>,
+    path: PathNames,
+    body: JsonBody,
+    is_world_name: NameRule,
+) -> Result<Json<Value>> {
     let id = path.uuid("worldId")?;
     let mut fields = body.fields();
     let world = NewWorld {
-        world_name: fields.text("world_name").matches(&WORLD_NAME, "Not a world name.").required(),
+        world_name: fields
+            .text("world_name")
+            .max(MAX_WORLD_NAME)
+            .check(|name| is_world_name(name), "Not a world name.")
+            .required(),
         environment: fields.choice("environment", &["normal", "nether", "the_end"]).default("normal"),
         owner: owner(&mut fields),
     };

@@ -48,6 +48,7 @@ migrations![
     "026-mirrored-files",
     "027-skill-codes",
     "028-world-drop-on-death",
+    "029-realm-universes",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.
