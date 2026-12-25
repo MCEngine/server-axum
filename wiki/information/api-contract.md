@@ -151,13 +151,13 @@ entry has `id`, `action`, `created_at` and what it was about. `actor` is `user`,
 | `GET` | `/products/{id}` | optional | `{id}` is the id or the slug, here and below |
 | `PATCH` | `/products/{id}` | session, `maintainer` | Everything but the slug |
 | `PUT` | `/products/{id}/slug` | session, `admin` | `slug`. `409 product_slug_taken`, `product_slug_reserved`, or `product_slug_cooldown` for 30 days after a change |
-| `DELETE` | `/products/{id}` | session, `admin` | The body repeats `slug`, or `400 confirmation_mismatch`. The slug stays taken |
+| `DELETE` | `/products/{id}` | session, `admin` | The body repeats `slug`, or `400 confirmation_mismatch`. Deletes every version and gives the storage back. The slug stays taken |
 | `GET` | `/products/{id}/versions` | optional | Every version, the highest first |
 | `GET` | `/products/{id}/versions/latest` | optional | The latest of `?channel=`, `release` by default |
 | `PUT` | `/products/{id}/versions/{version}` | `artifact:write`, `maintainer` | [Publishes](#publishing) |
 | `GET` | `/products/{id}/versions/{version}` | optional | |
 | `GET` | `/products/{id}/versions/{version}/download` | see [Downloading](#downloading) | |
-| `DELETE` | `/products/{id}/versions/{version}` | session, `maintainer` | Gives the storage back |
+| `DELETE` | `/products/{id}/versions/{version}` | session, `maintainer` | Gives the storage back. The version published before it becomes the latest of its channel |
 
 `kind` is `bukkit_plugin`, `mod_client` or `mod_server`. A slug has 2 to 64 characters with the rules of a handle, and
 is unique on the whole server. A field without a value, such as `repo_url`, is left out of an answer.
@@ -166,7 +166,7 @@ is unique on the whole server. A field without a value, such as `repo_url`, is l
 |---|---|---|---|
 | `public` | yes | anybody | anybody |
 | `unlisted` | no | anybody with the address | any credential with `artifact:read` |
-| `private` | no | members | members, with `artifact:read` |
+| `private` | no | members, a token with `artifact:read` | members, with `artifact:read` |
 
 To everybody else a private product is `404`.
 

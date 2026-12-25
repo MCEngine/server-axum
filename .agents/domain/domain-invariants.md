@@ -10,7 +10,7 @@ related:
 source-paths:
   - src/modules/identity/
   - src/modules/product/
-updated: 2026-12-05
+updated: 2026-12-25
 ---
 
 # Domain Invariants
@@ -20,6 +20,8 @@ Account, organization and catalogue facts that code must preserve.
 * **Only organizations publish.** An account of type `user` never owns a product.
 * **One product page carries exactly one jar.** Enforce it in the schema, not only in a
   handler. See [[persistence-rules]].
+* **A channel with versions has a latest one.** Deleting the latest names the one before it, in
+  the same transaction.
 * **An account always keeps at least one way in.** Removing the last identity from an account
   with no password is refused. There is no support flow to undo it.
 * **A version is addressed by its path.** Publishing is
