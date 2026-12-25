@@ -2,7 +2,9 @@
 //! trust another host than this one, nor a checksum it did not get from here.
 
 mod references;
+mod repository;
 mod routes;
 mod service;
+mod slots;
 
 pub use routes::routes;

@@ -214,8 +214,8 @@ the digests for verifying an address and for resetting a password, told apart by
 
 ### `external_sources`
 
-`source_type`, `source_ref`, and the `product_id` and `server_id` it was fetched for, each of them may be null. Where the
-fetched file is kept is in memory only.
+`source_type`, `source_ref`, and the `product_id` and `server_id` it was fetched for, each of them may be null. `account_id`
+is who asked for it. `storage_key`, `file_name`, `size_bytes` and `sha256` name the file. Both are deleted after a day.
 
 ## Logs
 

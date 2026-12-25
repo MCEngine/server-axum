@@ -45,6 +45,7 @@ migrations![
     "023-economy-operations",
     "024-backpack-lock",
     "025-mclog-created-index",
+    "026-mirrored-files",
     "027-skill-codes",
 ];
 

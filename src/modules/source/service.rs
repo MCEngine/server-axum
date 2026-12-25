@@ -1,24 +1,23 @@
 //! Fetching an artifact from another site and keeping a copy of it.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
-
 use axum::extract::FromRef;
 use bytes::{Bytes, BytesMut};
 use futures_util::TryStreamExt;
-use serde::Serialize;
 use serde_json::json;
 
 use super::references::locate;
-use crate::db::insert;
+use super::repository::{self, MirrorRecord};
 use crate::error::{Error, Result};
 use crate::modules::product::{inspect_jar, safe_file_name};
 use crate::state::AppState;
+use crate::util::clock::Timestamp;
 use crate::util::ids::ulid;
 use crate::util::net::{FetchError, Fetched, fetch_public};
 
 /// The most of anything that is mirrored, whatever an organization may upload.
 const MAX_MIRROR_BYTES: u64 = 134_217_728;
+/// An account that mirrored this much in a day mirrors nothing more.
+const MAX_ACCOUNT_BYTES: i64 = 1_073_741_824;
 
 /// What a caller wants to have mirrored.
 pub struct Reference {
@@ -26,42 +25,6 @@ pub struct Reference {
     pub source_ref: String,
     pub kind: &'static str,
     pub server_id: Option<String>,
-}
-
-/// A mirrored artifact, as a caller sees it.
-#[derive(Clone, Serialize)]
-pub struct Artifact {
-    pub id: String,
-    pub source_type: &'static str,
-    pub source_ref: String,
-    pub file_name: String,
-    pub size_bytes: i64,
-    pub sha256: String,
-    pub download_url: String,
-}
-
-#[derive(Clone)]
-pub struct Mirror {
-    pub storage_key: String,
-    pub artifact: Artifact,
-}
-
-/// What this process mirrored.
-///
-/// shortcut: lost at a restart and not shared between instances, until `external_sources`
-/// has columns for the stored file.
-#[derive(Clone, Default)]
-pub struct Mirrors(Arc<Mutex<HashMap<String, Mirror>>>);
-
-impl Mirrors {
-    fn add(&self, mirror: Mirror) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(mirror.artifact.id.clone(), mirror);
-    }
-
-    pub fn require(&self, id: &str) -> Result<Mirror> {
-        let mirror = self.0.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned();
-        mirror.ok_or_else(|| Error::not_found("source_not_found", "No such mirrored artifact."))
-    }
 }
 
 #[derive(Clone)]
@@ -78,42 +41,61 @@ fn unreachable(reason: &str) -> Error {
 }
 
 impl SourceService {
-    /// Fetches an artifact and stores it. It passes the same checks as an upload: a jar is
-    /// not more trustworthy for coming from a well-known host.
-    pub async fn mirror(&self, reference: Reference, mirrors: &Mirrors) -> Result<Artifact> {
+    /// Fetches an artifact and stores it for a day. It passes the same checks as an upload:
+    /// a jar is not more trustworthy for coming from a well-known host.
+    pub async fn mirror(&self, reference: Reference, account_id: &str) -> Result<MirrorRecord> {
+        let (app, now) = (&self.0, self.0.now());
+        self.delete_expired(now).await?;
+        if repository::used_bytes(&app.db, account_id, kept_since(now)).await? >= MAX_ACCOUNT_BYTES {
+            let message = "This account mirrored too much today. A mirrored file is deleted after a day.";
+            return Err(Error::insufficient_storage("mirror_quota_exceeded", message)
+                .with(json!({ "limit": MAX_ACCOUNT_BYTES })));
+        }
+
         let location = locate(reference.source_type, &reference.source_ref)?;
-        let fetched = fetch_public(&location.url, &*self.0.internet).await.map_err(|error| match error {
+        let fetched = fetch_public(&location.url, &*app.internet).await.map_err(|error| match error {
             FetchError::Unsafe(reason) => Error::bad_request("unsafe_source_url", reason.0),
             FetchError::Unreachable(reason) => unreachable(&reason),
         })?;
         let bytes = read(fetched, MAX_MIRROR_BYTES).await?;
         inspect_jar(&bytes, reference.kind)?;
 
-        let id = ulid();
-        self.record(&id, &reference).await?;
-        let stored = self.0.storage.put(bytes).await?;
-        let artifact = Artifact {
-            source_type: reference.source_type,
+        let stored = app.storage.put(bytes).await?;
+        let mirror = MirrorRecord {
+            id: ulid(),
+            source_type: reference.source_type.to_owned(),
             source_ref: reference.source_ref,
+            storage_key: stored.key,
             file_name: safe_file_name(&location.file_name),
             size_bytes: i64::try_from(stored.size_bytes).map_err(Error::internal)?,
             sha256: stored.sha256,
-            download_url: format!("/api/v1/sources/{id}/download"),
-            id,
         };
-        mirrors.add(Mirror { storage_key: stored.key, artifact: artifact.clone() });
-        Ok(artifact)
+        if let Err(error) = repository::add(&app.db, &mirror, account_id, reference.server_id.as_deref(), now).await {
+            app.storage.delete(&mirror.storage_key).await?;
+            return Err(error.into());
+        }
+        Ok(mirror)
     }
 
-    async fn record(&self, id: &str, reference: &Reference) -> Result<()> {
-        let row = insert("external_sources")
-            .set("id", id)
-            .set("server_id", reference.server_id.as_deref())
-            .set("source_type", reference.source_type)
-            .set("source_ref", &reference.source_ref)
-            .set("created_at", self.0.now());
-        Ok(self.0.db.execute(row).await.map(drop)?)
+    pub async fn require(&self, id: &str) -> Result<MirrorRecord> {
+        let mirror = repository::find(&self.0.db, id, kept_since(self.0.now())).await?;
+        mirror.ok_or_else(|| Error::not_found("source_not_found", "No such mirrored artifact."))
     }
+
+    /// Runs before every mirror, the only thing that adds files. The file goes first, so
+    /// none is left without a row that names it.
+    async fn delete_expired(&self, now: Timestamp) -> Result<()> {
+        for mirror in repository::list_expired(&self.0.db, kept_since(now)).await? {
+            self.0.storage.delete(&mirror.storage_key).await?;
+            repository::remove(&self.0.db, &mirror.id).await?;
+        }
+        Ok(())
+    }
+}
+
+/// A mirror that is not younger than this is deleted.
+fn kept_since(now: Timestamp) -> Timestamp {
+    now.plus_days(-1)
 }
 
 /// The body of a good answer. The declared length is looked at first, and what arrives is

@@ -35,6 +35,9 @@ the operator and may be private.
 - The answer has at most 128 MiB, counted while it arrives, whatever the source declares: `413 source_too_large`.
 - The source has 30 seconds. A failure is `400 source_unreachable` with the reason and is not repeated.
 - The file passes the same checks as an [upload](artifact-upload.md#what-an-upload-goes-through), 4 to 7.
+- One account mirrors 2 files at a time and all accounts together 6, or the answer is `429 rate_limited`. One account
+  that mirrored 1 GiB in 24 hours gets `507 mirror_quota_exceeded`.
+- A mirrored file is deleted after 24 hours, when the next one is fetched.
 - A `serverId` must be a server of the caller, or the answer is `404 server_not_found`.
 
 ## Verifying
@@ -57,8 +60,6 @@ the operator and may be private.
 
 ## Open
 
-- **Which files were fetched is in memory.** After a restart a source is `404`, and its file stays in the storage.
-- **There is no rate limit.** A token with `artifact:read` can make the server fetch and store files again and again,
-  and no quota counts them.
+- **The limit of files at once counts for one process.** Two servers on one database allow twice as many.
 - **IPv6 addresses that stand for an IPv4 one behind a gateway**, `64:ff9b::/96` and `2002::/16`, count as public. It
   matters only in a network with such a gateway.

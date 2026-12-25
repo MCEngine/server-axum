@@ -54,10 +54,28 @@ every_database! {
         ] {
             assert_eq!(answer.header(name), Some(value));
         }
-        // The server is deleted with what refers to it.
+        // The mirror outlives its server, and is deleted after a day.
         let path = format!("/api/v1/fleet/servers/{}", server_id.as_str().unwrap());
         server.delete(&path).by(&operator).expect(204).await;
+        let read = || server.get(&format!("/api/v1/sources/{id}")).by(&operator);
+        read().expect(200).await;
+        server.clock.set(server.state.now().plus_days(1));
+        read().expect_error(404, "source_not_found").await;
+        resolve(&server, &operator, JAR_URL).expect(201).await;
+        assert_eq!(server.storage.count(), 1);
     }
+}
+
+#[tokio::test]
+async fn an_account_mirrors_only_so_much_in_a_day() {
+    let server = TestServer::with(&[]).await;
+    let (operator, other) = (server.register("operator").await, server.register("other").await);
+    server.internet.serve(JAR_URL, 200, bukkit_jar("Tools", "1.0.0"));
+    resolve(&server, &operator, JAR_URL).expect(201).await;
+    let grown = sql("update external_sources set size_bytes = ?").bind(1_073_741_824_i64);
+    server.state.db.execute(grown).await.unwrap();
+    resolve(&server, &operator, JAR_URL).expect_error(507, "mirror_quota_exceeded").await;
+    resolve(&server, &other, JAR_URL).expect(201).await;
 }
 
 #[tokio::test]

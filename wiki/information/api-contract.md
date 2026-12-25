@@ -70,7 +70,7 @@ when a code has some.
 | `413` | The body or file is too large: `payload_too_large`, `file_too_large`, `source_too_large` |
 | `422` | The file is no acceptable jar |
 | `500` | A fault of the server: `internal_error`, with `details.request_id` for the log |
-| `507` | The storage quota of the organization is used up: `quota_exceeded` |
+| `507` | The storage quota of the organization is used up: `quota_exceeded`, `mirror_quota_exceeded` |
 
 Nothing under `/api/v1` has a rate limit. Put one in the proxy when the server is public.
 
@@ -261,7 +261,7 @@ server so downloads from one trusted place only.
 | `github_release` | `owner/repo@tag` | no, `422 not_a_jar` |
 
 The last three fetch the description of a release and not its jar. Use `direct_url` with the address of the file. A
-source is gone after a restart of the server; resolve it again. The limits and codes are in
+source is deleted after 24 hours; resolve it again. The limits and codes are in
 [Fetching External Sources](../security/external-fetch.md).
 
 ## News

@@ -29,7 +29,7 @@ updated: 2026-12-25
 ## Sources of Modrinth, Hangar and GitHub releases always fail ^sources
 
 - **Where:** `src/modules/source/`
-- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`. Mirrors are kept in memory and are gone after a restart.
+- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`.
 - **Evidence:** [[2026-12-24-rust-server]]
 
 ## Sessions are not revoked when a refresh token is reused ^refresh-reuse
