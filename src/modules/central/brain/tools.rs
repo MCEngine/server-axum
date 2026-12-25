@@ -36,14 +36,16 @@ impl Findings {
     }
 }
 
-pub fn definitions() -> Value {
+pub fn definitions(include_logs: bool) -> Value {
+    let log = if include_logs { " and the log of what happened on every server" } else { "" };
     json!([
         {
             "type": "function",
             "function": {
                 "name": "search_knowledge",
-                "description": "Search the network's knowledge pages and the log of what happened on every server, \
-                                by meaning. Returns the closest matches.",
+                "description": format!(
+                    "Search the network's knowledge pages{log}, by meaning. Returns the closest matches."
+                ),
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -75,7 +77,7 @@ pub fn definitions() -> Value {
 }
 
 /// Runs what the model asked for. A mistake of the model is an answer to it, not an error.
-pub async fn run(app: &AppState, api: &Api, model: &str, call: &ToolCall) -> Result<Findings> {
+pub async fn run(app: &AppState, api: &Api, model: &str, call: &ToolCall, include_logs: bool) -> Result<Findings> {
     let arguments: Value = serde_json::from_str(&call.arguments).unwrap_or_default();
     let query = js::trim(arguments["query"].as_str().unwrap_or_default());
     if query.is_empty() {
@@ -84,19 +86,25 @@ pub async fn run(app: &AppState, api: &Api, model: &str, call: &ToolCall) -> Res
     match call.name.as_str() {
         "search_knowledge" => {
             let limit = arguments["limit"].as_f64().map_or(5, |limit| limit.clamp(1.0, 10.0) as usize);
-            search_knowledge(app, api, query, limit).await
+            search_knowledge(app, api, query, limit, include_logs).await
         }
         "web_search" => web_search(api, model, query).await,
         name => Ok(Findings::nothing(format!("There is no tool named {name}."))),
     }
 }
 
-/// Ranks the knowledge pages and the log of the network by their closeness to a query.
-async fn search_knowledge(app: &AppState, api: &Api, query: &str, limit: usize) -> Result<Findings> {
+/// Ranks the knowledge pages, and with `include_logs` the log of the network, by their closeness to a query.
+async fn search_knowledge(
+    app: &AppState,
+    api: &Api,
+    query: &str,
+    limit: usize,
+    include_logs: bool,
+) -> Result<Findings> {
     let model = &app.config.central_embedding_model;
     let vector = llm::embed(api, model, query).await?;
     let pages = repository::search(&app.db, model, &vector, limit).await?;
-    let entries = mclog::search(&app.db, model, &vector, limit).await?;
+    let entries = if include_logs { mclog::search(&app.db, model, &vector, limit).await? } else { Vec::new() };
 
     let pages = pages.into_iter().map(|(page, similarity)| {
         let reference = format!("knowledge:{}", page.id);
@@ -111,7 +119,7 @@ async fn search_knowledge(app: &AppState, api: &Api, query: &str, limit: usize) 
     let related = pages.chain(entries).filter(|(similarity, ..)| *similarity > 0.0);
     let closest = top_k(related, |(similarity, ..)| *similarity, limit);
     if closest.is_empty() {
-        return Ok(Findings::nothing("Nothing in the knowledge pages or the network log matches."));
+        return Ok(Findings::nothing("Nothing that may be searched matches."));
     }
     let (sources, texts): (_, Vec<_>) = closest.into_iter().map(|((_, source, text), _)| (source, text)).unzip();
     Ok(Findings { text: texts.join("\n\n"), sources, tokens: 0 })

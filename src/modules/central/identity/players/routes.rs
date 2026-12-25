@@ -13,10 +13,14 @@ use crate::http::{Fields, JsonBody, Params};
 use crate::modules::central::http::{uuid, uuid_param};
 use crate::state::AppState;
 
+/// The most one request adds to a stat or takes from it.
+const MAX_CHANGE: i64 = 1_000_000_000;
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/players", post(create))
         .route("/players/{uuid}/stats", get(read).put(save))
+        .route("/players/{uuid}/stats/change", post(change))
         .route("/players/{uuid}/stats/{key}", get(read_one))
         .route("/players/{uuid}/stats/{key}/add", post(add))
 }
@@ -85,6 +89,25 @@ async fn add(
     let amount = fields.int("amount").required();
     fields.finish()?;
     found(repository::add(&app.db, &uuid_param("uuid", &uuid)?, stat, amount, app.now()).await?)
+}
+
+/// Adds to several stats at once, such as points that become strength.
+async fn change(State(app): State<AppState>, Params(uuid): Params<String>, body: JsonBody) -> Result<Json<Stats>> {
+    let player = uuid_param("uuid", &uuid)?;
+    let mut fields = body.fields();
+    let changes = fields.field("changes").map(|slot| slot.int().min(-MAX_CHANGE).max(MAX_CHANGE).required()).required();
+    fields.finish()?;
+    let column = |name: &str| if name == "statPoints" { Ok("stat_points") } else { stat_param(name) };
+    let changes = changes.into_iter().map(|(name, amount)| Ok((column(&name)?, amount))).collect::<Result<Vec<_>>>()?;
+
+    let tx = app.db.begin().await?;
+    let is_changed = repository::change(&tx, &player, &changes, app.now()).await?;
+    let stats = repository::stats(&tx, &player).await?.ok_or_else(unknown_player)?;
+    if !is_changed {
+        return Err(Error::conflict("not_enough", "A stat would fall below zero, so nothing changed."));
+    }
+    tx.commit().await?;
+    Ok(Json(stats))
 }
 
 /// The answer of a change to a player who may not exist.

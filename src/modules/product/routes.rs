@@ -86,6 +86,7 @@ async fn read(
     Params(id): Params<String>,
 ) -> Result<Json<Value>> {
     let product = products.visible(&id, account_of(&actor)).await?;
+    products.assert_readable(&product, actor.as_ref())?;
     Ok(Json(public_product(&product)))
 }
 
@@ -161,6 +162,7 @@ async fn list_versions(
     Params(id): Params<String>,
 ) -> Result<Json<Value>> {
     let product = products.visible(&id, account_of(&actor)).await?;
+    products.assert_readable(&product, actor.as_ref())?;
     let versions = products.list_versions(&product.id).await?;
     let contents = products.contents_of(&versions).await?;
     let data: Vec<Value> = versions.iter().map(|version| public_version(version, &contents)).collect();
@@ -174,6 +176,7 @@ async fn read_version(
     query: Query,
 ) -> Result<Json<Value>> {
     let product = products.visible(&id, account_of(&actor)).await?;
+    products.assert_readable(&product, actor.as_ref())?;
     let version = if version == "latest" {
         let channel = validation::channel_of_query(query.fields().field("channel").any().optional())?;
         products.latest(&product.id, channel.unwrap_or("release")).await?

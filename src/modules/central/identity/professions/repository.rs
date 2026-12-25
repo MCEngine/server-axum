@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::db::{Db, Error, insert, sql};
+use crate::db::{Db, Error, insert, sql, update};
 use crate::util::clock::Timestamp;
 
 #[derive(Deserialize)]
@@ -71,6 +71,24 @@ pub async fn save_progress(db: &Db, player: &str, code: &str, progress: Progress
         .set("updated_at", at)
         .or_update(&["player_uuid", "profession_code"], &["level", "exp", "updated_at"]);
     db.execute(row).await.map(drop)
+}
+
+/// Writes the progress only over the `expected` one, and says whether it did.
+pub async fn replace_progress(
+    db: &Db,
+    player: &str,
+    code: &str,
+    expected: &Progress,
+    progress: Progress,
+    at: Timestamp,
+) -> Result<bool, Error> {
+    let row = sql("player_uuid = ? and profession_code = ? and level = ? and exp = ?");
+    let row = row.bind(player).bind(code).bind(expected.level).bind(expected.exp);
+    let change = update("mcidentity_player_profession_progress", row)
+        .set("level", progress.level)
+        .set("exp", progress.exp)
+        .set("updated_at", at);
+    Ok(db.execute(change).await? > 0)
 }
 
 pub async fn log(db: &Db, player: &str, code: &str, action: &str, at: Timestamp) -> Result<(), Error> {

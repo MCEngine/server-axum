@@ -76,8 +76,40 @@ pub async fn clear_password(db: &Db, id: &str, hash: &str, at: Timestamp) -> Res
     db.execute(change).await
 }
 
-pub async fn set_contents(db: &Db, id: &str, contents: Option<&str>, at: Timestamp) -> Result<u64, Error> {
-    db.execute(change(id, at).set("contents", contents)).await
+/// Gives a server the lock of a backpack that is free, its own, or locked no later than
+/// `stale_at`.
+pub async fn lock(db: &Db, id: &str, server_id: &str, stale_at: Timestamp, now: Timestamp) -> Result<u64, Error> {
+    let open = sql("id = ? and (lock_server_id is null or lock_server_id = ? or locked_at <= ?)");
+    let open = open.bind(id).bind(server_id).bind(stale_at);
+    let take = update("mcbackpack_backpacks", open).set("lock_server_id", server_id).set("locked_at", now);
+    db.execute(take).await
+}
+
+fn locked_by(id: &str, server_id: &str) -> Update {
+    update("mcbackpack_backpacks", sql("id = ? and lock_server_id = ?").bind(id).bind(server_id))
+}
+
+/// Refreshes the lock of this server, and never takes one.
+pub async fn renew_lock(db: &Db, id: &str, server_id: &str, now: Timestamp) -> Result<u64, Error> {
+    db.execute(locked_by(id, server_id).set("locked_at", now)).await
+}
+
+pub async fn unlock(db: &Db, id: &str, server_id: &str) -> Result<(), Error> {
+    db.execute(locked_by(id, server_id).set("lock_server_id", None::<&str>)).await.map(drop)
+}
+
+/// Stores the contents only while this server holds the lock.
+pub async fn set_contents(
+    db: &Db,
+    id: &str,
+    contents: Option<&str>,
+    server_id: &str,
+    is_released: bool,
+    at: Timestamp,
+) -> Result<u64, Error> {
+    let holder = (!is_released).then_some(server_id);
+    let change = locked_by(id, server_id).set("contents", contents).set("lock_server_id", holder);
+    db.execute(change.set("updated_at", at)).await
 }
 
 pub async fn set_texture(db: &Db, id: &str, texture: &str, at: Timestamp) -> Result<u64, Error> {

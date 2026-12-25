@@ -1,14 +1,16 @@
 //! Which servers there are, what they report, and what they have to do next.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::FromRef;
 use serde_json::{Value, json};
 
 use super::repository::{self, InstalledPlugin, NewServer, ServerPatch, ServerRecord};
+use crate::db::Tx;
 use crate::error::{Error, Result};
 use crate::modules::product::ProductService;
 use crate::state::AppState;
+use crate::util::clock::Timestamp;
 use crate::util::ids::ulid;
 use crate::util::version::is_newer_than;
 
@@ -137,12 +139,20 @@ impl FleetService {
             return Err(no_such_server());
         }
         let before = repository::list_plugins(&tx, server_id).await?;
-        let before: HashMap<&str, &InstalledPlugin> =
+        let mut before: HashMap<&str, &InstalledPlugin> =
             before.iter().map(|plugin| (plugin.plugin_id.as_str(), plugin)).collect();
+        let reported: HashSet<String> = plugins.iter().map(|plugin| plugin.plugin_id.clone()).collect();
         repository::delete_plugins(&tx, server_id).await?;
         for plugin in plugins {
             let before = before.get(plugin.plugin_id.as_str()).copied();
             repository::save_plugin(&tx, server_id, &merged(plugin, before), at).await?;
+        }
+        // An install the panel asked for is not on the server yet, so no report names it.
+        before.retain(|id, plugin| {
+            !reported.contains(*id) && plugin.installed_version.is_none() && plugin.desired_version.is_some()
+        });
+        for plugin in before.into_values() {
+            repository::save_plugin(&tx, server_id, plugin, at).await?;
         }
         Ok(tx.commit().await?)
     }
@@ -166,11 +176,7 @@ impl FleetService {
         }
 
         let at = self.app.now();
-        let tx = self.app.db.begin().await?;
-        // Waits for a report that is being written, which would undo this change.
-        if !repository::change_server(&tx, &server.id, ServerPatch::default(), at).await? {
-            return Err(no_such_server());
-        }
+        let tx = self.begin_change(&server.id, at).await?;
         let plugin = match repository::find_plugin(&tx, &server.id, plugin_id).await? {
             Some(before) => InstalledPlugin {
                 state: state_of(version.as_deref(), before.installed_version.as_deref()).to_owned(),
@@ -194,10 +200,22 @@ impl FleetService {
     }
 
     pub async fn mark_for_deletion(&self, server_id: &str, plugin_id: &str) -> Result<()> {
-        if repository::mark_for_deletion(&self.app.db, server_id, plugin_id, self.app.now()).await? {
-            return Ok(());
+        let at = self.app.now();
+        let tx = self.begin_change(server_id, at).await?;
+        if !repository::mark_for_deletion(&tx, server_id, plugin_id, at).await? {
+            return Err(Error::not_found("plugin_not_found", "That server does not have that plugin."));
         }
-        Err(Error::not_found("plugin_not_found", "That server does not have that plugin."))
+        Ok(tx.commit().await?)
+    }
+
+    /// A transaction for a change of the plugins of a server. It waits for a report that is
+    /// being written, which would undo the change.
+    async fn begin_change(&self, server_id: &str, at: Timestamp) -> Result<Tx> {
+        let tx = self.app.db.begin().await?;
+        if !repository::change_server(&tx, server_id, ServerPatch::default(), at).await? {
+            return Err(no_such_server());
+        }
+        Ok(tx)
     }
 
     /// Records what became of an action. A deletion that worked removes the plugin.
@@ -208,11 +226,13 @@ impl FleetService {
         state: &str,
         error: Option<&str>,
     ) -> Result<()> {
-        let db = &self.app.db;
-        if state == INSTALLED && error.is_none() && repository::delete_marked_plugin(db, server_id, plugin_id).await? {
-            return Ok(());
+        let at = self.app.now();
+        let tx = self.begin_change(server_id, at).await?;
+        let is_done = state == INSTALLED && error.is_none();
+        if !is_done || !repository::delete_marked_plugin(&tx, server_id, plugin_id).await? {
+            repository::set_state(&tx, server_id, plugin_id, state, error, at).await?;
         }
-        Ok(repository::set_state(db, server_id, plugin_id, state, error, self.app.now()).await?)
+        Ok(tx.commit().await?)
     }
 
     /// Everything a server has to do, with what it needs to do it.

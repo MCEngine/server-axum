@@ -144,6 +144,7 @@ The body is `{"error": {"code": "...", "message": "...", "details": {}}}`. Branc
 | `400 unknown_action` | `/api/economy` routes; `details.known` lists the actions. |
 | `413 payload_too_large` | The body is over the limit in `details.limit`. |
 | `404` with another code | Nothing to read, such as `profession_not_worn`. |
+| `409` with another code | Another server or an older value is in the way, such as `session_lost`, `lock_lost` or `world_name_taken`. Read again before you write. Never send the same body again. |
 
 ## Verification
 

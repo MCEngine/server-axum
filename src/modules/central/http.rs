@@ -19,6 +19,9 @@ static UUID: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$").expect("a pattern")
 });
 
+/// The most characters of items in Base64, which fit the 16 MB of a MySQL `mediumtext`.
+pub const MAX_CONTENTS: usize = 16_000_000;
+
 /// `player`, `clan`, `guild`, or any type another plugin defines, in snake case, as long
 /// as the plugins store it.
 static ACCOUNT_TYPE: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[a-z][a-z0-9_]{0,49}$").expect("a pattern"));

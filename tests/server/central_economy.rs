@@ -37,6 +37,26 @@ async fn add_currency(server: &TestServer, code: &str, name: &str, transferable:
     economy(server, body).await["currency"].clone()
 }
 
+/// One change of the wallet of `account`, as part of an operation.
+fn change(account: &str, amount: Value) -> Value {
+    json!({ "account_type": "player", "account_uuid": account, "currency_id": 1, "amount": amount })
+}
+
+fn operation(id: &str, changes: Value) -> Value {
+    json!({ "action": "change_balances", "operation_id": id, "changes": changes })
+}
+
+fn new_operation(changes: Value) -> Value {
+    operation(&uuid::Uuid::new_v4().to_string(), changes)
+}
+
+/// A change that writes the balance itself, whatever there was.
+fn set_to(amount: Value) -> Value {
+    let mut set = change(ACCOUNT, amount);
+    set["set"] = true.into();
+    new_operation(json!([set]))
+}
+
 async fn balance(server: &TestServer) -> Value {
     economy(server, on_account("get_wallet", json!({ "currency_id": 1 }))).await["wallet"]["amount"].clone()
 }
@@ -61,8 +81,7 @@ async fn names_an_action_it_does_not_know() {
                 "create_currency",
                 "get_currencies",
                 "get_wallet",
-                "set_wallet",
-                "insert_log"
+                "change_balances"
             ]),
         ),
         ("/api/economy/market", json!(["save_item", "get_item", "get_items", "list_markets", "delete_item"])),
@@ -80,10 +99,7 @@ async fn names_an_action_it_does_not_know() {
 async fn refuses_an_amount_outside_a_java_long_and_a_currency_that_does_not_exist() {
     let server = TestServer::with(&[]).await;
     add_currency(&server, "coin", "Coin", true).await;
-    let set = |amount: Value| {
-        let body = on_account("set_wallet", json!({ "currency_id": 1, "amount": amount }));
-        server.post("/api/economy").with_master_key().json(body)
-    };
+    let set = |amount: Value| server.post("/api/economy").with_master_key().json(set_to(amount));
     for (amount, message) in [
         (json!("9223372036854775808"), "Out of range."),
         (json!("1.5"), "Invalid input"),
@@ -91,7 +107,7 @@ async fn refuses_an_amount_outside_a_java_long_and_a_currency_that_does_not_exis
         (Value::Null, "Invalid input"),
     ] {
         let error = set(amount).expect_error(400, "validation_failed").await;
-        assert_eq!(error["details"]["issues"], json!([{ "path": "amount", "message": message }]));
+        assert_eq!(error["details"]["issues"], json!([{ "path": "changes.0.amount", "message": message }]));
     }
     let unknown = on_account("get_wallet", json!({ "currency_id": 9 }));
     let error = server.post("/api/economy").with_master_key().json(unknown);
@@ -139,48 +155,74 @@ every_database! {
         } }));
         assert_eq!(balance(&server).await, "0");
 
-        for amount in ["9007199254740993", "9223372036854775807", "-9223372036854775808", "-1"] {
-            let set = on_account("set_wallet", json!({ "currency_id": 1, "amount": amount }));
-            assert_eq!(economy(&server, set).await["wallet"]["amount"], amount);
-            assert_eq!(balance(&server).await, amount);
+        for amount in [json!("9007199254740993"), json!("9223372036854775807"), json!(9_007_199_254_740_993_i64)] {
+            let expected = amount.as_str().map_or_else(|| amount.to_string(), str::to_owned);
+            assert_eq!(economy(&server, set_to(amount)).await["wallets"][0]["amount"], expected);
+            assert_eq!(balance(&server).await, expected);
         }
-        let number = on_account("set_wallet", json!({ "currency_id": 1, "amount": 9_007_199_254_740_993_i64 }));
-        assert_eq!(economy(&server, number).await["wallet"]["amount"], "9007199254740993");
     }
 
-    async fn two_servers_open_and_write_one_new_wallet_at_once(server: TestServer) {
+    async fn applies_every_change_and_log_entry_or_none(server: TestServer) {
         add_currency(&server, "coin", "Coin", true).await;
-        let write = |n: i64| {
-            let server = &server;
-            async move {
-                let set = on_account("set_wallet", json!({ "currency_id": 1, "amount": n.to_string() }));
-                let (written, read) = tokio::join!(economy(server, set), balance(server));
-                // Each writer is told its own balance, and a reader never one nobody wrote.
-                assert_eq!(written["wallet"]["amount"], n.to_string());
-                read.as_str().unwrap().parse::<i64>().unwrap()
+        economy(&server, new_operation(json!([change(ACCOUNT, json!(100))]))).await;
+
+        let mut pay = new_operation(json!([change(PLAYER, json!("60")), change(ACCOUNT, json!("-60"))]));
+        pay["logs"] = json!([{
+            "account_type": "player", "account_uuid": ACCOUNT, "scope": "DEPOSIT", "currency_id": 1,
+            "amount": "-60", "transaction_uuid": null, "reference_type": "market", "reference_id": "shop:3",
+        }]);
+        let paid = economy(&server, pay.clone()).await;
+        assert_eq!((&paid["applied"], paid["wallets"].as_array().unwrap().len()), (&json!(true), 2));
+        // In the order of the request.
+        assert_eq!((&paid["wallets"][0]["account_uuid"], &paid["wallets"][0]["amount"]), (&json!(PLAYER), &json!("60")));
+        assert_eq!(paid["wallets"][1]["amount"], "40");
+        // A repeat after a lost answer pays nothing again.
+        assert_eq!(economy(&server, pay.clone()).await, paid);
+        let logs: Vec<Value> = server.state.db.fetch_all(sql("select * from mceconomy_logs")).await.unwrap();
+        assert_eq!(logs, [json!({
+            "id": 1, "account_type": "player", "account_uuid": ACCOUNT, "scope": "DEPOSIT", "currency_id": 1,
+            "amount": -60, "transaction_uuid": null, "reference_type": "market", "reference_id": "shop:3",
+            "created_at": START,
+        })]);
+
+        let mut capped = change(PLAYER, json!(1));
+        capped["maximum"] = "60".into();
+        for refused in [
+            json!([change(PLAYER, json!(41)), change(ACCOUNT, json!(-41))]),
+            json!([capped]),
+            json!([change(PLAYER, json!(i64::MAX))]),
+        ] {
+            let refused = new_operation(refused);
+            for _ in 0..2 {
+                let send = server.post("/api/economy").with_master_key().json(refused.clone());
+                send.expect_error(409, "balance_refused").await;
             }
+        }
+        assert_eq!(balance(&server).await, "40");
+
+        // The number of an operation is kept for a day.
+        server.clock.set(server.state.now().plus_days(2));
+        economy(&server, new_operation(json!([change(ACCOUNT, json!(0))]))).await;
+        let kept: Vec<Value> = server.state.db.fetch_all(sql("select * from mceconomy_operations")).await.unwrap();
+        assert_eq!(kept.len(), 1);
+    }
+
+    async fn two_servers_that_change_the_same_wallets_at_once_both_count(server: TestServer) {
+        add_currency(&server, "coin", "Coin", true).await;
+        economy(&server, new_operation(json!([change(ACCOUNT, json!(10)), change(PLAYER, json!(10))]))).await;
+        let pay = |n: usize| {
+            let (from, to) = if n % 2 == 0 { (ACCOUNT, PLAYER) } else { (PLAYER, ACCOUNT) };
+            economy(&server, new_operation(json!([change(from, json!(-1)), change(to, json!(1))])))
         };
-        let read = join_all((1..=12).map(write)).await;
-        assert!(read.iter().all(|amount| (0..=12).contains(amount)), "{read:?}");
-        // Opening it never puts it back to zero.
-        assert_ne!(balance(&server).await, "0");
+        join_all((0..12).map(pay)).await;
+        assert_eq!(balance(&server).await, "10");
+
+        let same = new_operation(json!([change(ACCOUNT, json!(5))]));
+        join_all((0..6).map(|_| economy(&server, same.clone()))).await;
+        assert_eq!(balance(&server).await, "15");
 
         let ids = join_all((0..6).map(|_| add_currency(&server, "gem", "Gem", true))).await;
         assert!(ids.iter().all(|currency| currency["id"] == ids[0]["id"]));
-    }
-
-    async fn records_a_ledger_entry(server: TestServer) {
-        let entry = on_account("insert_log", json!({
-            "scope": "DEPOSIT", "currency_id": 1, "amount": "9223372036854775807", "transaction_uuid": null,
-            "reference_type": "market", "reference_id": "shop:3",
-        }));
-        assert_eq!(economy(&server, entry).await, json!({ "success": true }));
-        let row: Value = server.state.db.fetch_one(sql("select * from mceconomy_logs")).await.unwrap();
-        assert_eq!(row, json!({
-            "id": 1, "account_type": "player", "account_uuid": ACCOUNT, "scope": "DEPOSIT", "currency_id": 1,
-            "amount": i64::MAX, "transaction_uuid": null, "reference_type": "market", "reference_id": "shop:3",
-            "created_at": START,
-        }));
     }
 
     async fn saves_replaces_lists_and_deletes_market_items(server: TestServer) {
@@ -231,5 +273,13 @@ every_database! {
         assert_eq!(rewards, json!({ "rewards": [{
             "player_uuid": PLAYER, "mob_type": "ZOMBIE", "currency": "coin", "amount": "7", "created_at": START,
         }] }));
+
+        // The next kill deletes those of the player that are 90 days old.
+        server.clock.set(server.state.now().plus_days(91));
+        slayer(&server, json!({
+            "action": "log_kill", "player_uuid": PLAYER, "mob_type": "ZOMBIE", "world": null, "x": 0, "y": 0, "z": 0,
+        })).await;
+        let kills = slayer(&server, json!({ "action": "get_kills", "player_uuid": PLAYER })).await;
+        assert_eq!(kills["kills"].as_array().unwrap().len(), 1);
     }
 }

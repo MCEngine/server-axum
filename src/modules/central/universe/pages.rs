@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::accounts::ensure_account;
+use super::sessions;
 use crate::db::{Db, Error, Insert, Sql, insert, sql};
+use crate::error::Error as ApiError;
 use crate::modules::central::http::AccountKey;
 use crate::util::clock::Timestamp;
 
@@ -47,8 +49,13 @@ pub struct Snapshot {
     pub inventory: Vec<NewPage>,
     pub equipment: Option<String>,
     pub enderchest: Vec<NewPage>,
-    /// The server whose session lock ends with this save.
-    pub release_server_id: Option<String>,
+}
+
+/// Who saves: only the server that holds the session lock of the account may.
+pub struct SessionClaim {
+    pub server_id: String,
+    /// Whether the lock ends with this save.
+    pub is_released: bool,
 }
 
 /// The pages of one plugin, for MCRealm those of one realm.
@@ -71,10 +78,27 @@ impl PageStore {
         db.fetch_optional(self.of_account(equipment, key)).await
     }
 
-    /// Writes everything in the snapshot, or nothing of it.
-    pub async fn save(&self, db: &Db, key: &AccountKey, snapshot: &Snapshot, at: Timestamp) -> Result<(), Error> {
+    /// Writes everything in the snapshot, or nothing of it. Answers 409 to a server that
+    /// lost the session, whose items are older than the stored ones.
+    pub async fn save(
+        &self,
+        db: &Db,
+        key: &AccountKey,
+        snapshot: &Snapshot,
+        session: &SessionClaim,
+        at: Timestamp,
+    ) -> Result<(), ApiError> {
         let tx = db.begin().await?;
+        // Holds the row of the account, so nobody takes the session until this is written.
         ensure_account(&tx, key, at).await?;
+        let is_held = if session.is_released {
+            sessions::release(&tx, key, &session.server_id).await?
+        } else {
+            sessions::renew(&tx, key, &session.server_id, at).await?.is_some()
+        };
+        if !is_held {
+            return Err(sessions::session_lost());
+        }
         for (kind, pages) in [(PageKind::Inventory, &snapshot.inventory), (PageKind::Enderchest, &snapshot.enderchest)]
         {
             for page in pages {
@@ -86,10 +110,7 @@ impl PageStore {
             let row = self.row(self.tables.equipment, key, contents, at);
             tx.execute(row.or_update(self.tables.equipment_key, &["contents", "updated_at"])).await?;
         }
-        if let Some(server_id) = &snapshot.release_server_id {
-            super::sessions::release(&tx, key, server_id).await?;
-        }
-        tx.commit().await
+        Ok(tx.commit().await?)
     }
 
     fn table(&self, kind: PageKind) -> &'static str {

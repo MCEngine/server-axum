@@ -42,6 +42,13 @@ migrations![
     "020-central-mcachievement",
     "021-account-type-length",
     "022-central-long-texts",
+    "023-economy-operations",
+    "024-backpack-lock",
+    "025-mclog-created-index",
+    "026-mirrored-files",
+    "027-skill-codes",
+    "028-world-drop-on-death",
+    "029-realm-universes",
     "030-session-reuse",
 ];
 
@@ -131,7 +138,16 @@ async fn lock(tx: &Tx) -> Result<(), Error> {
             tx.execute(sql("select pg_advisory_xact_lock(?)").bind(POSTGRES_LOCK)).await.map(drop)
         }
         DatabaseProvider::Mysql | DatabaseProvider::Mariadb => {
-            tx.execute(sql("select get_lock(?, ?)").bind(MYSQL_LOCK).bind(LOCK_TIMEOUT_SECONDS)).await.map(drop)
+            #[derive(Deserialize)]
+            struct Lock {
+                answer: Option<i64>,
+            }
+            let lock = sql("select get_lock(?, ?) as answer").bind(MYSQL_LOCK).bind(LOCK_TIMEOUT_SECONDS);
+            // A wait that ends without the lock is an answer and no error.
+            match tx.fetch_one::<Lock>(lock).await?.answer {
+                Some(1) => Ok(()),
+                _ => Err(Error::Protocol("another server is still migrating this database".to_owned())),
+            }
         }
     }
 }

@@ -48,6 +48,9 @@ Rules to keep. The threat models are `wiki/security/artifact-upload.md` and `wik
   signature before admitting the nonce, so an unsigned request cannot burn one. Nonces are
   lost at a restart, so a signature from before the start is refused.
 
+* **The scope of a family opens that family only.** The brain runs under `mcagents` and reads the
+  log of MCLog only for a caller whose key also has `mclog`.
+
 ## Sign-in
 
 * **A failed sign-in must not reveal which addresses are registered.** The unknown-account

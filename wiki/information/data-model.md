@@ -215,8 +215,8 @@ the digests for verifying an address and for resetting a password, told apart by
 
 ### `external_sources`
 
-`source_type`, `source_ref`, and the `product_id` and `server_id` it was fetched for, each of them may be null. Where the
-fetched file is kept is in memory only.
+`source_type`, `source_ref`, and the `product_id` and `server_id` it was fetched for, each of them may be null. `account_id`
+is who asked for it. `storage_key`, `file_name`, `size_bytes` and `sha256` name the file. Both are deleted after a day.
 
 ## Logs
 
@@ -253,7 +253,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcidentity_player_profession_progress` | (`player_uuid`, `profession_code`) | `level` and `exp`, kept while another profession is worn |
 | `mcidentity_profession_logs` | counted `id` | `player_uuid`, `profession_code`, `action_type` |
 | `mcidentity_skills`, `mcidentity_runes` | `system_code` | What the add-ons offer |
-| `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | `item_code` holds a whole serialized item for a skill (long text), or the code of a rune. No reference to the player, because an add-on may write first |
+| `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | `item_code` holds a whole serialized item for a skill (long text), or the code of a rune. `skill_code` of a skill is unique for each player. No reference to the player, because an add-on may write first |
 | `mcidentity_cosmetics` | `player_uuid` | `skin` and `aura` |
 
 ### MCEconomy, Market and SlayerRewards
@@ -264,8 +264,9 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mceconomy_currencies` | counted `id` | `system_code` unique; `is_transferable` |
 | `mceconomy_wallets` | (`account_type`, `account_uuid`, `currency_id`) | Goes with the account. `amount` is `bigint` |
 | `mceconomy_logs` | counted `id` | Every transaction |
+| `mceconomy_operations` | `operation_id` | The changes of balances of the last 24 hours, so a repeated one does nothing |
 | `market_items` | (`market_name`, `item_index`) | Prices are `bigint`. The plugin writes `-1` for "not for sale" |
-| `slayerrewards_kills`, `slayerrewards_rewards` | counted `id` | |
+| `slayerrewards_kills`, `slayerrewards_rewards` | counted `id` | Kept for 90 days for each player |
 
 ### MCAgents
 
@@ -286,7 +287,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcmembership_archived` | counted `id` | Where an archived membership goes |
 | `mcagentschat_sessions` | `session_id` | `turns` is a JSON list |
 | `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is text, as the plugin wrote it |
-| `mclog_logs` | counted `id` | |
+| `mclog_logs` | counted `id` | Kept until the plugin asks to delete the entries before a moment |
 | `mclog_embeddings` | (`log_id`, `model_name`) | Goes with the entry. `embedding` is a JSON list. The server compares vectors itself, so no database needs a type for them |
 
 ### MCStory
@@ -308,7 +309,7 @@ here belong to MCMultiverse and MCRealm.
 | `universe_account_session` | the account | The game server that holds the account, and since when |
 | `universe_account_membership` | the account | One `membership_type`, with an optional `expires_at` |
 | `universe_worlds` | `id`, a UUID | An optional owner, who cannot be deleted while the world is there |
-| `universe_world_property` | `world_id` | `world_name` (unique), `environment`, and `status` `open` or `closed` |
+| `universe_world_property` | `world_id` | `world_name`, the folder (unique), `environment`, `status` `open` or `closed`, and `is_drop_on_death` |
 | `universe_world_access` | `id` | `rule` (`require`, `allow`, `deny`) with a `membership_type` or an account |
 | `universe_world_chest` | `id` | One block, unique by `world_id`, `x`, `y`, `z`. A double chest is two rows |
 
@@ -324,7 +325,8 @@ here belong to MCMultiverse and MCRealm.
 | `mcrealm_realms` | `id`, a UUID | A type and an optional owner |
 | `mcrealm_realm_property` | `realm_id` | `realm_name` (unique), `display_name`, `status` |
 | `mcrealm_realm_access` | `id` | As `universe_world_access` |
-| `mcrealm_realm_world` | `world_id` | So a world is in one realm |
+| `mcrealm_universes` | `id`, a UUID | `universe_name`, unique in its realm. A new realm gets `main` |
+| `mcrealm_universe_worlds` | `world_id` | So a world is in one universe. `world_name`, unique in its universe |
 | `mcrealm_instances` | `server_id` | Address, `max_worlds`, `heartbeat_at` |
 | `mcrealm_world_leases` | `world_id` | So one instance loads a world. `server_id`, `expires_at` |
 | `mcrealm_transfer_tickets` | `ticket_hash`, a SHA-256 | Who may arrive where until when. Deleted when used or too old |
@@ -337,7 +339,7 @@ here belong to MCMultiverse and MCRealm.
 | `mcpass_definitions` | `id`, a text | `head_texture`, and the price of a level: `currency`, `level_cost`, `max_level` |
 | `mcpass_items` | (`pass_id`, `page_index`) | Goes with the definition. `contents` is long text |
 | `mcpass_passes` | counted `id` | Unique by account and `mcpass_id`. `is_active`, `points`, `level`, `ends_at`. Goes with the account |
-| `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), and an optional owner, who cannot be deleted while the backpack is there |
+| `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), `lock_server_id` and `locked_at` for the server that has it open, and an optional owner, who cannot be deleted while the backpack is there |
 | `mcachievement_progress` | the account, `achievement_id` | `tier`, and `unlocked_at` or null. Goes with the account |
 
 ### Central Brain
@@ -381,6 +383,9 @@ on all four.
 | `020` | MCAchievement |
 | `021` | 50 characters for `account_type` of MCEconomy and MCAgents |
 | `022` | Long text on MySQL and MariaDB for news, product descriptions, changelogs, stories, market items, conversations, chat sessions, the log, the knowledge pages and their vectors |
+| `023` to `027` | Unique keys and columns that keep two servers from writing one thing twice, for MCEconomy, MCBackpack, mirrors and skills, and an index for MCLog |
+| `028` | Whether items drop on death in a world |
+| `029` | Universes in a realm. Each realm gets `main`, with the worlds it had |
 | `030` | The replaced refresh token of a session |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The

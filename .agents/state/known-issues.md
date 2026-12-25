@@ -26,16 +26,10 @@ updated: 2026-12-25
 - **Symptom:** artifacts written to disk are not shared between instances.
 - **Evidence:** [[repository-map]]
 
-## A wallet balance is written whole ^set-wallet
-
-- **Where:** `src/modules/central/economy/`
-- **Symptom:** two game servers that both read a balance and then set it can lose one change. A fix is a relative action and an MCEconomy that uses it.
-- **Evidence:** [[2026-12-24-rust-server]]
-
 ## Sources of Modrinth, Hangar and GitHub releases always fail ^sources
 
 - **Where:** `src/modules/source/`
-- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`. Mirrors are kept in memory and are gone after a restart.
+- **Symptom:** such a reference fetches JSON metadata and ends in 422 `not_a_jar`.
 - **Evidence:** [[2026-12-24-rust-server]]
 
 ## Email addresses are not proven ^unproven-email
@@ -85,3 +79,9 @@ updated: 2026-12-25
 - **Where:** `src/modules/central/`
 - **Symptom:** the columns compare without case, so for example the achievements `First` and `first` share a row.
 - **Evidence:** [[2026-12-24-rust-server]]
+
+## A date at the edge of the calendar ends in 500 ^calendar-edge
+
+- **Where:** `src/util/clock.rs`
+- **Symptom:** a date such as `9999-12-31T23:59:59-23:59` passes the last year when it is moved to UTC. By its documentation the conversion panics then. Only that request fails, with 500 and not 400. It was found by reading and never run. `checked_to_offset` in `Timestamp::parse` would fix it.
+- **Evidence:** [[2026-12-25-security-audit]]

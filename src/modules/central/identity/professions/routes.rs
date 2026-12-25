@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::super::{code, code_param};
 use super::repository::{self, Profession, Progress};
 use crate::error::{Error, Result};
-use crate::http::{JsonBody, Params};
+use crate::http::{Fields, JsonBody, Params};
 use crate::modules::central::http::{uuid, uuid_param};
 use crate::state::AppState;
 
@@ -65,6 +65,12 @@ async fn progress(
     Ok(Json(progress.ok_or_else(missing)?))
 }
 
+fn read_progress(fields: &mut Fields<'_>) -> Progress {
+    Progress { level: fields.int("level").required(), exp: fields.int("exp").required() }
+}
+
+/// Writes the progress. With `expected` only over that one, so a server that knows an old
+/// progress overwrites nothing.
 async fn save_progress(
     State(app): State<AppState>,
     Params((uuid, code)): Params<(String, String)>,
@@ -72,9 +78,16 @@ async fn save_progress(
 ) -> Result<StatusCode> {
     let (player, code) = (uuid_param("uuid", &uuid)?, code_param(&code)?);
     let mut fields = body.fields();
-    let progress = Progress { level: fields.int("level").required(), exp: fields.int("exp").required() };
+    let new = read_progress(&mut fields);
+    let expected = fields.field("expected").object(read_progress).nullish();
     fields.finish()?;
-    repository::save_progress(&app.db, &player, &code, progress, app.now()).await?;
+    let Some(expected) = expected else {
+        repository::save_progress(&app.db, &player, &code, new, app.now()).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    if !repository::replace_progress(&app.db, &player, &code, &expected, new, app.now()).await? {
+        return Err(Error::conflict("progress_changed", "The stored progress is not the expected one."));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

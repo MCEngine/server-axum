@@ -7,8 +7,8 @@ use axum::{Json, Router};
 use serde_json::{Map, Value};
 
 use super::super::code;
-use super::repository::{self, CatalogueEntry, SlotKind};
-use crate::error::Result;
+use super::repository::{self, CatalogueEntry, Filled, Item, SlotKind};
+use crate::error::{Error, Result};
 use crate::http::{JsonBody, Params};
 use crate::modules::central::http::{int_param, uuid_param};
 use crate::state::AppState;
@@ -57,27 +57,44 @@ async fn equipped(kind: SlotKind, State(app): State<AppState>, Params(uuid): Par
 async fn equip_skill(State(app): State<AppState>, path: SlotPath, body: JsonBody) -> Result<StatusCode> {
     let mut fields = body.fields();
     let item = fields.text("skillItem").nullable();
+    let skill_code = fields.text("skill_code").min(1).max(255).nullish();
+    let expects_empty = fields.boolean("expect_empty").default(false);
     fields.finish()?;
-    equip(app, SlotKind::Skills, path, item).await
+    let item = item.map(|item_code| Item { item_code, skill_code });
+    equip(app, SlotKind::Skills, path, item, expects_empty).await
 }
 
 /// A rune is a code.
 async fn equip_rune(State(app): State<AppState>, path: SlotPath, body: JsonBody) -> Result<StatusCode> {
     let mut fields = body.fields();
     let item = fields.text("runeCode").max(255).nullable();
+    let expects_empty = fields.boolean("expect_empty").default(false);
     fields.finish()?;
-    equip(app, SlotKind::Runes, path, item).await
+    let item = item.map(|item_code| Item { item_code, skill_code: None });
+    equip(app, SlotKind::Runes, path, item, expects_empty).await
 }
 
-/// Replaces what the slot holds, or clears it without an item.
+/// Replaces what the slot holds, or clears it without an item. With `expects_empty` it only
+/// fills an empty slot, with an item that is in no other one. A skill with a code is never in
+/// two slots.
 async fn equip(
     app: AppState,
     kind: SlotKind,
     Params((uuid, slot)): SlotPath,
-    item: Option<String>,
+    item: Option<Item>,
+    expects_empty: bool,
 ) -> Result<StatusCode> {
     let (player, slot) = (uuid_param("uuid", &uuid)?, int_param("slot", &slot)?);
     match item {
+        Some(item) if expects_empty || item.skill_code.is_some() => {
+            match repository::equip_once(&app.db, kind, &player, slot, &item, expects_empty, app.now()).await? {
+                Filled::Yes => {}
+                Filled::SlotTaken => return Err(Error::conflict("slot_taken", "This slot holds something already.")),
+                Filled::AlreadyEquipped => {
+                    return Err(Error::conflict("already_equipped", "Another slot holds this already."));
+                }
+            }
+        }
         Some(item) => repository::equip(&app.db, kind, &player, slot, &item, app.now()).await?,
         None => repository::clear(&app.db, kind, &player, slot).await?,
     }

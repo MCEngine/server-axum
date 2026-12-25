@@ -99,9 +99,12 @@ pub async fn change_server(db: &Db, id: &str, patch: ServerPatch, at: Timestamp)
 /// Deletes a server with everything of it. Run it in a transaction.
 pub async fn delete_server(db: &Db, id: &str) -> Result<(), Error> {
     // MySQL 8 does not cascade.
-    for table in ["server_plugins", "external_sources", "fleet_events"] {
+    for table in ["server_plugins", "fleet_events"] {
         db.execute(sql(format!("delete from {table} where server_id = ?")).bind(id)).await?;
     }
+    // A mirrored file is still in the storage, and its row is what deletes it there.
+    let mirrors = update("external_sources", sql("server_id = ?").bind(id));
+    db.execute(mirrors.set("server_id", None::<&str>)).await?;
     db.execute(sql("delete from minecraft_servers where id = ?").bind(id)).await.map(drop)
 }
 

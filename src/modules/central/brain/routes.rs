@@ -3,7 +3,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 
 use super::repository::{self, NewPage, Page};
@@ -11,6 +11,7 @@ use super::service::{Answer, BrainService, Question};
 use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody, Params, Query};
 use crate::modules::central::http::int_param;
+use crate::modules::central::keys::{CentralCaller, CentralScope, grants};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -29,13 +30,19 @@ fn api_url(fields: &mut Fields<'_>) -> Option<String> {
     fields.text("api_url").url().max(2048).optional()
 }
 
-async fn ask(State(brain): State<BrainService>, body: JsonBody) -> Result<Json<Answer>> {
+async fn ask(
+    State(brain): State<BrainService>,
+    Extension(caller): Extension<CentralCaller>,
+    body: JsonBody,
+) -> Result<Json<Answer>> {
     let mut fields = body.fields();
     let question = Question {
         question: fields.text("question").trim().min(1).max(20_000).required(),
         token: token(&mut fields),
         model: fields.text("model").trim().min(1).max(255).optional(),
         api_url: api_url(&mut fields),
+        // The log is a family of its own, so a key without its scope does not read it here.
+        include_logs: fields.boolean("include_logs").default(false) && grants(&caller.scopes, CentralScope::Mclog),
     };
     fields.finish()?;
     Ok(Json(brain.ask(question).await?))

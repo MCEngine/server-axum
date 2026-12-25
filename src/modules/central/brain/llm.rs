@@ -11,6 +11,10 @@ use crate::error::{Error, Result};
 use crate::util::net::public_only;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
+/// The most of an answer that is kept in memory.
+const MAX_ANSWER_BYTES: usize = 8 * 1024 * 1024;
+/// The most calls of one round. Each one costs a search, and the API decides how many it asks for.
+const MAX_TOOL_CALLS: usize = 4;
 
 /// Refuses every redirect, so the key of the caller only goes to the host that was checked.
 fn builder() -> ClientBuilder {
@@ -90,6 +94,7 @@ fn list(value: &Value) -> impl Iterator<Item = &Value> {
 fn tool_calls(calls: &Value) -> Vec<ToolCall> {
     list(calls)
         .filter_map(|call| Some((call, call["function"]["name"].as_str()?)))
+        .take(MAX_TOOL_CALLS)
         .enumerate()
         .map(|(index, (call, name))| ToolCall {
             id: call["id"].as_str().map_or_else(|| format!("call_{index}"), str::to_owned),
@@ -108,7 +113,7 @@ fn citation(annotation: &Value) -> Option<Citation> {
 async fn post(api: &Api, path: &str, body: &Value) -> Result<Value> {
     let unreachable = |error: &reqwest::Error| failed(format!("The AI API could not be reached: {error}"));
     let client = if api.named { &*NAMED } else { &*CONFIGURED }.as_ref().map_err(unreachable)?;
-    let response = client
+    let mut response = client
         .post(format!("{}{path}", api.url.trim_end_matches('/')))
         .bearer_auth(&api.token)
         .header("http-referer", "https://github.com/MCEngine")
@@ -118,9 +123,15 @@ async fn post(api: &Api, path: &str, body: &Value) -> Result<Value> {
         .await
         .map_err(|error| unreachable(&error.without_url()))?;
     let status = response.status();
-    let text = response.text().await.map_err(|error| unreachable(&error.without_url()))?;
-    // A text that is no JSON reads as nothing, and the status decides.
-    let answer: Value = serde_json::from_str(&text).unwrap_or_default();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| unreachable(&error.without_url()))? {
+        if bytes.len() + chunk.len() > MAX_ANSWER_BYTES {
+            return Err(failed("The answer of the AI API is too large."));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    // Bytes that are no JSON read as nothing, and the status decides.
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
     if !status.is_success() {
         let reason = answer["error"]["message"].as_str().map_or(format!("HTTP {}", status.as_u16()), str::to_owned);
         return Err(failed(format!("The AI API refused the request: {reason}")));

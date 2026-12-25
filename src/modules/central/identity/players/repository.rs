@@ -77,3 +77,17 @@ pub async fn add(db: &Db, player: &str, column: &'static str, amount: i64, at: T
         .set("updated_at", at);
     Ok(db.execute(change).await? > 0)
 }
+
+/// Adds to several stats, all or none. Answers false when there is no such player, or one
+/// of the stats that shrink would fall below zero.
+pub async fn change(db: &Db, player: &str, changes: &[(&'static str, i64)], at: Timestamp) -> Result<bool, Error> {
+    let mut allowed = sql("player_uuid = ?").bind(player);
+    for (column, amount) in changes.iter().filter(|(_, amount)| *amount < 0) {
+        allowed = allowed.push(&format!(" and {column} >= ?")).bind(-amount);
+    }
+    let change = update("mcidentity_player_stats", allowed).set("updated_at", at);
+    let change = changes
+        .iter()
+        .fold(change, |change, (column, amount)| change.set_to(column, sql(format!("{column} + ?")).bind(*amount)));
+    Ok(db.execute(change).await? > 0)
+}

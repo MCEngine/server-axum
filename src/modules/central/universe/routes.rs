@@ -4,20 +4,17 @@
 //! Where a body and a path are both wrong, the answer names the one that is read first
 //! here, as it always did.
 
-use std::sync::LazyLock;
-
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
-use regex::Regex;
 use serde_json::{Value, json};
 
 use super::access_routes::{AccessPlace, Place, access_routes};
 use super::accounts::{self, PageLimits};
 use super::chests::{self, Block};
-use super::contents::contents_body;
+use super::contents::contents;
 use super::path::PathNames;
 use super::worlds::{self, NewWorld};
 use super::{membership_routes, sessions};
@@ -27,9 +24,12 @@ use crate::modules::central::access::RuleTable;
 use crate::modules::central::http::{AccountKey, account_type, uuid};
 use crate::state::AppState;
 
-static WORLD_NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_\-.]{1,64}$").expect("a pattern"));
+/// Tells which names of worlds a plugin has. The name is the folder of the world.
+type NameRule = fn(&str) -> bool;
 
-pub fn routes() -> Router<AppState> {
+const MAX_WORLD_NAME: usize = 255;
+
+pub fn routes(is_world_name: NameRule) -> Router<AppState> {
     let set_status =
         |status: &'static str| post(move |app: State<AppState>, path: PathNames| set_world_status(app, path, status));
     Router::new()
@@ -37,10 +37,14 @@ pub fn routes() -> Router<AppState> {
         .route("/accounts/{accountType}/{accountUuid}/property", patch(set_limits))
         .route("/accounts/{accountType}/{accountUuid}/session", post(acquire_session).delete(release_session))
         .route("/worlds", get(list_worlds))
-        .route("/worlds/by-name/{name}", get(read_world_by_name))
-        .route("/worlds/{worldId}", get(read_world).put(save_world))
+        .route("/worlds/by-name/{name}", get(move |app, path| read_world_by_name(app, path, is_world_name)))
+        .route(
+            "/worlds/{worldId}",
+            get(read_world).put(move |app, path, body| save_world(app, path, body, is_world_name)),
+        )
         .route("/worlds/{worldId}/open", set_status("open"))
         .route("/worlds/{worldId}/close", set_status("closed"))
+        .route("/worlds/{worldId}/drop-on-death", put(set_drop_on_death))
         .route("/worlds/{worldId}/chests/{x}/{y}/{z}", get(read_chest).put(save_chest).delete(delete_chest))
         .merge(membership_routes::routes())
         .merge(access_routes::<WorldPlace>("/worlds/{worldId}"))
@@ -95,10 +99,16 @@ async fn acquire_session(State(app): State<AppState>, path: PathNames, body: Jso
     let mut fields = body.fields();
     let server_id = uuid(fields.text("server_id")).required();
     let stale_seconds = fields.int("stale_seconds").min(1).max(3600).default(30);
+    let is_renewal = fields.boolean("renew").default(false);
     fields.strict();
     fields.finish()?;
 
-    let holder = sessions::acquire(&app.db, &path.account()?, &server_id, stale_seconds, app.now()).await?;
+    let (account, now) = (path.account()?, app.now());
+    if is_renewal {
+        let lock = sessions::renew(&app.db, &account, &server_id, now).await?.ok_or_else(sessions::session_lost)?;
+        return Ok(Json(json!({ "session": lock })));
+    }
+    let holder = sessions::acquire(&app.db, &account, &server_id, stale_seconds, now).await?;
     if holder.server_id != server_id {
         let details = json!({ "held_by": holder.server_id, "locked_at": holder.locked_at });
         return Err(Error::conflict("session_held", "Another server holds this account.").with(details));
@@ -119,9 +129,13 @@ async fn list_worlds(State(app): State<AppState>) -> Result<Json<Value>> {
     Ok(Json(json!({ "worlds": worlds::list(&app.db).await? })))
 }
 
-async fn read_world_by_name(State(app): State<AppState>, path: PathNames) -> Result<Json<Value>> {
+async fn read_world_by_name(
+    State(app): State<AppState>,
+    path: PathNames,
+    is_world_name: NameRule,
+) -> Result<Json<Value>> {
     let name = path.text("name");
-    if !WORLD_NAME.is_match(name) {
+    if name.len() > MAX_WORLD_NAME || !is_world_name(name) {
         return Err(Error::bad_request("invalid_world_name", "name is not a world name."));
     }
     Ok(Json(json!({ "world": worlds::find_by_name(&app.db, name).await? })))
@@ -131,11 +145,20 @@ async fn read_world(State(app): State<AppState>, path: PathNames) -> Result<Json
     Ok(Json(json!({ "world": worlds::require_world(&app.db, &path.uuid("worldId")?).await? })))
 }
 
-async fn save_world(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+async fn save_world(
+    State(app): State<AppState>,
+    path: PathNames,
+    body: JsonBody,
+    is_world_name: NameRule,
+) -> Result<Json<Value>> {
     let id = path.uuid("worldId")?;
     let mut fields = body.fields();
     let world = NewWorld {
-        world_name: fields.text("world_name").matches(&WORLD_NAME, "Not a world name.").required(),
+        world_name: fields
+            .text("world_name")
+            .max(MAX_WORLD_NAME)
+            .check(|name| is_world_name(name), "Not a world name.")
+            .required(),
         environment: fields.choice("environment", &["normal", "nether", "the_end"]).default("normal"),
         owner: owner(&mut fields),
     };
@@ -161,6 +184,15 @@ async fn set_world_status(State(app): State<AppState>, path: PathNames, status: 
     Ok(Json(json!({ "world": world })))
 }
 
+async fn set_drop_on_death(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let id = path.uuid("worldId")?;
+    let mut fields = body.fields();
+    let is_dropped = fields.boolean("drop_on_death").required();
+    fields.strict();
+    fields.finish()?;
+    Ok(Json(json!({ "world": worlds::set_drop_on_death(&app.db, &id, is_dropped, app.now()).await? })))
+}
+
 fn block(path: &PathNames) -> Result<Block> {
     Ok(Block {
         world_id: path.uuid("worldId")?,
@@ -176,13 +208,28 @@ async fn read_chest(State(app): State<AppState>, path: PathNames) -> Result<Json
 }
 
 async fn save_chest(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
-    let contents = contents_body(&body)?;
-    let chest = chests::put(&app.db, &block(&path)?, &contents, app.now()).await?;
+    let mut fields = body.fields();
+    let contents = contents(fields.text("contents")).required();
+    let server_id = uuid(fields.text("server_id")).nullish();
+    fields.strict();
+    fields.finish()?;
+    let chest = chests::put(&app.db, &block(&path)?, &contents, server_id.as_deref(), app.now()).await?;
     Ok(Json(json!({ "chest": chest })))
 }
 
-async fn delete_chest(State(app): State<AppState>, path: PathNames) -> Result<StatusCode> {
-    if chests::delete(&app.db, &block(&path)?).await? { Ok(StatusCode::NO_CONTENT) } else { Err(no_such_chest()) }
+async fn delete_chest(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let server_id = match body.value {
+        None => None,
+        Some(_) => {
+            let mut fields = body.fields();
+            let server_id = uuid(fields.text("server_id")).nullish();
+            fields.strict();
+            fields.finish()?;
+            server_id
+        }
+    };
+    let is_deleted = chests::delete(&app.db, &block(&path)?, server_id.as_deref(), app.now()).await?;
+    Ok(Json(json!({ "deleted": is_deleted })))
 }
 
 fn no_such_chest() -> Error {

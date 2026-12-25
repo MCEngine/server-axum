@@ -5,9 +5,12 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
+use serde_json::{Value, json};
 
 use super::references::SOURCE_TYPES;
-use super::service::{Artifact, Mirrors, Reference, SourceService};
+use super::repository::MirrorRecord;
+use super::service::{Reference, SourceService};
+use super::slots::MirrorSlots;
 use crate::error::Result;
 use crate::http::{JsonBody, Params};
 use crate::modules::auth::{AnyActor, Scope};
@@ -20,16 +23,16 @@ pub fn routes() -> Router<AppState> {
         .route("/sources/resolve", post(resolve))
         .route("/sources/{id}", get(read))
         .route("/sources/{id}/download", get(download))
-        .layer(Extension(Mirrors::default()))
+        .layer(Extension(MirrorSlots::default()))
 }
 
 async fn resolve(
     State(sources): State<SourceService>,
     State(fleet): State<FleetService>,
-    Extension(mirrors): Extension<Mirrors>,
+    Extension(slots): Extension<MirrorSlots>,
     AnyActor(actor): AnyActor,
     body: JsonBody,
-) -> Result<(StatusCode, Json<Artifact>)> {
+) -> Result<(StatusCode, Json<Value>)> {
     actor.require_scope(Scope::ArtifactRead)?;
     let mut fields = body.fields();
     let reference = Reference {
@@ -42,29 +45,41 @@ async fn resolve(
     if let Some(server_id) = &reference.server_id {
         fleet.require_server(server_id, &actor.account_id).await?;
     }
-    Ok((StatusCode::CREATED, Json(sources.mirror(reference, &mirrors).await?)))
+    let _slot = slots.take(&actor.account_id)?;
+    Ok((StatusCode::CREATED, Json(view(&sources.mirror(reference, &actor.account_id).await?))))
 }
 
 async fn read(
-    Extension(mirrors): Extension<Mirrors>,
+    State(sources): State<SourceService>,
     AnyActor(actor): AnyActor,
     Params(id): Params<String>,
-) -> Result<Json<Artifact>> {
+) -> Result<Json<Value>> {
     actor.require_scope(Scope::ArtifactRead)?;
-    Ok(Json(mirrors.require(&id)?.artifact))
+    Ok(Json(view(&sources.require(&id).await?)))
 }
 
 /// Streams a mirrored jar with the headers of a catalogue download, so a server checks both
 /// the same way.
 async fn download(
     State(app): State<AppState>,
-    Extension(mirrors): Extension<Mirrors>,
+    State(sources): State<SourceService>,
     AnyActor(actor): AnyActor,
     Params(id): Params<String>,
 ) -> Result<Response> {
     actor.require_scope(Scope::ArtifactRead)?;
-    let mirror = mirrors.require(&id)?;
+    let mirror = sources.require(&id).await?;
     let bytes = app.storage.open(&mirror.storage_key).await?;
-    let Artifact { file_name, size_bytes, sha256, .. } = &mirror.artifact;
-    jar_response(file_name, *size_bytes, sha256, bytes)
+    jar_response(&mirror.file_name, mirror.size_bytes, &mirror.sha256, bytes)
+}
+
+fn view(mirror: &MirrorRecord) -> Value {
+    json!({
+        "id": mirror.id,
+        "source_type": mirror.source_type,
+        "source_ref": mirror.source_ref,
+        "file_name": mirror.file_name,
+        "size_bytes": mirror.size_bytes,
+        "sha256": mirror.sha256,
+        "download_url": format!("/api/v1/sources/{}/download", mirror.id),
+    })
 }

@@ -65,6 +65,18 @@ async fn create_world(server: &TestServer, id: &str, name: &str) {
     put(server, &format!("{BASE}/worlds/{id}"), json!({ "world_name": name })).expect(200).await;
 }
 
+fn assign<'a>(server: &'a TestServer, universe: &str, world: &str, name: &str) -> TestRequest<'a> {
+    put(server, &format!("{BASE}/universes/{universe}/worlds/{world}"), json!({ "world_name": name }))
+}
+
+fn missing<'a>(server: &'a TestServer, path: &str) -> TestRequest<'a> {
+    server.get(path).with_master_key()
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().expect("a text").to_owned()
+}
+
 async fn register(server: &TestServer, id: &str, name: &str, max_worlds: usize) -> Value {
     let instance =
         json!({ "name": name, "host": format!("{name}.example.net"), "port": 25565, "max_worlds": max_worlds });
@@ -82,6 +94,17 @@ async fn release(server: &TestServer, world: &str, instance: &str) -> Value {
 
 async fn placement(server: &TestServer, world: &str) -> Value {
     get(server, &format!("{BASE}/worlds/{world}/placement")).await["placement"].clone()
+}
+
+/// Instance `A` takes the session of the player, which every save of the items needs.
+async fn take_session(server: &TestServer) {
+    let path = format!("{BASE}/accounts/player/{PLAYER}/session");
+    post(server, &path, json!({ "server_id": A })).expect(200).await;
+}
+
+/// What a page write of `A` sends.
+fn page(contents: &str) -> Value {
+    json!({ "contents": contents, "session": { "server_id": A } })
 }
 
 /// Two worlds and two instances.
@@ -151,40 +174,130 @@ every_database! {
         create_realm(&server, REALM_B, "cyberpunk", "b").await;
         let (in_a, in_b) = (pages_of(REALM_A), pages_of(REALM_B));
         let missing = |path: String| server.get(&path).with_master_key();
+        take_session(&server).await;
 
-        put(&server, &format!("{in_a}/inventory/1"), json!({ "contents": "YQ==" })).expect(200).await;
-        put(&server, &format!("{in_a}/equipment"), json!({ "contents": "ZXE=" })).expect(200).await;
+        put(&server, &format!("{in_a}/inventory/1"), page("YQ==")).expect(200).await;
+        put(&server, &format!("{in_a}/equipment"), page("ZXE=")).expect(200).await;
         missing(format!("{in_b}/inventory/1")).expect_error(404, "page_not_found").await;
         missing(format!("{in_b}/equipment")).expect_error(404, "equipment_not_found").await;
 
-        let snapshot = json!({ "inventory": [{ "page_number": 1, "contents": "Yg==" }] });
+        let snapshot = json!({ "inventory": [{ "page_number": 1, "contents": "Yg==" }], "session": { "server_id": A } });
         put(&server, &format!("{in_b}/snapshot"), snapshot).expect(200).await;
         assert_eq!(get(&server, &format!("{in_a}/inventory/1")).await["page"]["contents"], "YQ==");
         assert_eq!(get(&server, &format!("{in_b}/inventory/1")).await["page"]["contents"], "Yg==");
         missing(format!("{}/inventory/1", pages_of(UNKNOWN))).expect_error(404, "realm_not_found").await;
     }
 
-    async fn puts_a_world_in_one_realm_and_never_deletes_a_realm(server: TestServer) {
+    async fn puts_a_world_in_one_universe_and_never_deletes_a_realm(server: TestServer) {
         create_realm_types(&server).await;
         create_realm(&server, REALM_A, "global", "a").await;
         create_realm(&server, REALM_B, "global", "b").await;
-        create_world(&server, WORLD, "world").await;
-        let assign = |realm: &str, world: &str| {
-            server.put(&format!("{BASE}/realms/{realm}/worlds/{world}")).with_master_key()
-        };
-        let remove = |path: String| server.delete(&path).with_master_key();
+        create_world(&server, WORLD, "realms/a/main/farm").await;
+        create_world(&server, WORLD_2, "realms/b/main/farm").await;
+        let universes = get(&server, &format!("{BASE}/universes")).await["universes"].clone();
+        let (main_a, main_b) = (text(&universes[0]["id"]), text(&universes[1]["id"]));
+        assert_eq!(universes[0]["realm_id"], REALM_A);
+        assert_eq!(universes[1]["universe_name"], "main");
 
-        assign(REALM_A, WORLD).expect(204).await;
-        assign(REALM_B, WORLD).expect(204).await;
+        let place = format!("{BASE}/worlds/{WORLD}/universe");
+        missing(&server, &place).expect_error(404, "world_not_in_universe").await;
+        missing(&server, &format!("{BASE}/worlds/{WORLD}/realm")).expect_error(404, "world_not_in_realm").await;
+        assign(&server, &main_a, WORLD, "farm").expect(204).await;
+        assign(&server, &main_b, WORLD, "farm").expect(204).await;
+        assign(&server, &main_b, WORLD, "farm").expect(204).await;
         assert_eq!(get(&server, &format!("{BASE}/worlds/{WORLD}/realm")).await["realm"]["id"], REALM_B);
+        assert_eq!(get(&server, &place).await, json!({ "universe": universes[1], "world_name": "farm" }));
 
-        remove(format!("{BASE}/realms/{REALM_B}")).expect(404).await;
-        remove(format!("{BASE}/realms/{REALM_A}/worlds/{WORLD}")).expect_error(404, "world_not_in_realm").await;
-        remove(format!("{BASE}/realms/{REALM_B}/worlds/{WORLD}")).expect(204).await;
-        let page = format!("{}/inventory/1", pages_of(REALM_B));
-        put(&server, &page, json!({ "contents": "Yg==" })).expect(200).await;
-        get(&server, &format!("{BASE}/realms/{REALM_B}")).await;
-        assign(REALM_A, UNKNOWN).expect_error(404, "world_not_found").await;
+        // One name in two universes is two worlds. In one universe it is one, whatever its case.
+        assign(&server, &main_b, WORLD_2, "Farm").expect_error(409, "world_name_taken").await;
+        assign(&server, &main_a, WORLD_2, "Farm").expect(204).await;
+        let worlds = json!([
+            { "world_id": WORLD, "universe_id": main_b, "realm_id": REALM_B, "world_name": "farm" },
+            { "world_id": WORLD_2, "universe_id": main_a, "realm_id": REALM_A, "world_name": "Farm" },
+        ]);
+        let mut listed = get(&server, &format!("{BASE}/universe-worlds")).await["worlds"].clone();
+        listed.as_array_mut().unwrap().sort_by_key(|world| text(&world["world_id"]));
+        assert_eq!(listed, worlds);
+
+        assign(&server, &main_a, UNKNOWN, "x").expect_error(404, "world_not_found").await;
+        assign(&server, UNKNOWN, WORLD, "x").expect_error(404, "universe_not_found").await;
+        for name in ["", "a/b", "..", ".a", "a.", "a b", &"a".repeat(65)] {
+            assign(&server, &main_a, WORLD, name).expect_error(400, "validation_failed").await;
+        }
+        server.delete(&format!("{BASE}/realms/{REALM_B}")).with_master_key().expect(404).await;
+    }
+
+    async fn creates_and_deletes_the_universes_of_a_realm(server: TestServer) {
+        create_realm_types(&server).await;
+        create_realm(&server, REALM_A, "global", "a").await;
+        create_realm(&server, REALM_B, "global", "b").await;
+        let path = format!("{BASE}/realms/{REALM_A}/universes");
+        let remove = |path: &str, id: &str| server.delete(&format!("{path}/{id}")).with_master_key();
+        let created = post(&server, &path, json!({ "id": A, "universe_name": "Skies" })).expect(201).await;
+        assert_eq!(created["universe"]["realm_id"], REALM_A);
+        assert_eq!(created["universe"]["universe_name"], "Skies");
+        let create = |path: &str, body: Value| post(&server, path, body);
+        create(&path, json!({ "universe_name": "skies" })).expect_error(409, "universe_name_taken").await;
+        create(&path, json!({ "id": A, "universe_name": "x" })).expect_error(409, "universe_exists").await;
+        create(&path, json!({ "universe_name": "a/b" })).expect_error(400, "validation_failed").await;
+        let other = format!("{BASE}/realms/{REALM_B}/universes");
+        create(&other, json!({ "id": B, "universe_name": "skies" })).expect(201).await;
+        create(&format!("{BASE}/realms/{UNKNOWN}/universes"), json!({ "universe_name": "x" }))
+            .expect_error(404, "realm_not_found").await;
+
+        create_world(&server, WORLD, "realms/a/skies/farm").await;
+        assign(&server, A, WORLD, "farm").expect(204).await;
+        remove(&path, A).expect_error(409, "universe_not_empty").await;
+        remove(&other, A).expect_error(404, "universe_not_found").await;
+        assign(&server, B, WORLD, "farm").expect(204).await;
+        remove(&path, A).expect(204).await;
+        remove(&path, A).expect_error(404, "universe_not_found").await;
+        let universes = get(&server, &format!("{BASE}/universes")).await["universes"].clone();
+        assert_eq!(universes.as_array().unwrap().len(), 3);
+        remove(&path, &text(&universes[0]["id"])).expect_error(409, "universe_is_main").await;
+    }
+
+    async fn gives_a_name_in_a_universe_to_one_of_the_worlds_that_ask_at_once(server: TestServer) {
+        create_realm_types(&server).await;
+        create_realm(&server, REALM_A, "global", "a").await;
+        let main = text(&get(&server, &format!("{BASE}/universes")).await["universes"][0]["id"]);
+        for n in 0..RACERS {
+            create_world(&server, &id(n), &format!("realms/a/main/w{n}")).await;
+        }
+        let answers = join_all((0..RACERS).map(|n| assign(&server, &main, &id(n), "farm").send())).await;
+        assert_eq!(answers.iter().filter(|answer| answer.status == 204).count(), 1);
+        assert_eq!(answers.iter().filter(|answer| answer.status == 409).count(), RACERS - 1);
+
+        // Many servers that put one world somewhere do not fail each other.
+        let answers = join_all((0..RACERS).map(|n| assign(&server, &main, &id(0), &format!("n{n}")).send())).await;
+        assert!(answers.iter().all(|answer| answer.status == 204));
+    }
+
+    async fn takes_a_path_of_folders_as_the_name_of_a_world(server: TestServer) {
+        let folder = "realms/Season-1/main/farm.v2";
+        create_world(&server, WORLD, folder).await;
+        // A slash in a part of a path is sent as `%2F`. The case does not matter.
+        let by_name = format!("{BASE}/worlds/by-name/realms%2Fseason-1%2FMAIN%2Ffarm.v2");
+        let world = get(&server, &by_name).await["world"].clone();
+        assert_eq!((&world["id"], &world["world_name"]), (&json!(WORLD), &json!(folder)));
+        let save = |name: &str| put(&server, &format!("{BASE}/worlds/{WORLD_2}"), json!({ "world_name": name }));
+        save(&folder.to_uppercase()).expect_error(409, "world_name_taken").await;
+        for name in ["/a", "a/", "a//b", "a/../b", "..", "a/.b", "a\\b", "a/b c", "", &"a".repeat(256)] {
+            save(name).expect_error(400, "validation_failed").await;
+        }
+        missing(&server, &format!("{BASE}/worlds/by-name/a%2F..%2Fb")).expect_error(400, "invalid_world_name").await;
+        save(&format!("realms/{}", "a".repeat(248))).expect(200).await;
+        let flat = server.put(&format!("/api/mcmultiverse/worlds/{WORLD_2}")).with_master_key();
+        flat.json(json!({ "world_name": "a/b" })).expect_error(400, "validation_failed").await;
+    }
+
+    async fn tells_no_realms_apart_by_the_case_of_their_names(server: TestServer) {
+        create_realm_types(&server).await;
+        assert_eq!(create_realm(&server, REALM_A, "global", "Season").await["realm_name"], "Season");
+        let same = json!({ "realm_type": "global", "realm_name": "season", "display_name": "s" });
+        post(&server, &format!("{BASE}/realms"), same).expect_error(409, "realm_name_taken").await;
+        // The refused realm left no universe behind.
+        assert_eq!(get(&server, &format!("{BASE}/universes")).await["universes"].as_array().unwrap().len(), 1);
     }
 
     async fn shares_the_account_and_session_routes_with_mcmultiverse(server: TestServer) {
@@ -216,8 +329,8 @@ every_database! {
         let refused = get(&server, &access).await;
         assert_eq!(refused["access"]["allowed"], false);
         assert_eq!(refused["access"]["reason"], "closed");
-        let page = format!("{}/inventory/1", pages_of(REALM_A));
-        put(&server, &page, json!({ "contents": "Yg==" })).expect(200).await;
+        take_session(&server).await;
+        put(&server, &format!("{}/inventory/1", pages_of(REALM_A)), page("Yg==")).expect(200).await;
         set_status(REALM_A, "open").expect(200).await;
         assert_eq!(get(&server, &access).await["access"]["allowed"], true);
         set_status(REALM_B, "close").expect_error(404, "realm_not_found").await;
@@ -287,6 +400,24 @@ every_database! {
         server.clock.set(server.state.now().plus_seconds(20));
         lease(&server, WORLD, B).expect(200).await;
         assert_eq!(placement(&server, WORLD).await["server_id"], B);
+    }
+
+    async fn only_the_instance_that_has_a_world_loaded_writes_its_chests(server: TestServer) {
+        create_network(&server).await;
+        let chest = format!("{BASE}/worlds/{WORLD}/chests/1/2/3");
+        let save = |by: Value| put(&server, &chest, json!({ "contents": "eA==", "server_id": by }));
+        let delete = |by: &str| server.delete(&chest).with_master_key().json(json!({ "server_id": by }));
+        save(json!(B)).expect(200).await; // Nobody has it loaded.
+        lease(&server, WORLD, A).expect(200).await;
+        for by in [json!(B), Value::Null] {
+            save(by).expect_error(409, "world_leased_elsewhere").await;
+        }
+        delete(B).expect_error(409, "world_leased_elsewhere").await;
+        save(json!(A)).expect(200).await;
+        assert_eq!(delete(A).expect(200).await, json!({ "deleted": true }));
+        // A stopped without giving the world back.
+        server.clock.set(server.state.now().plus_seconds(31));
+        save(json!(B)).expect(200).await;
     }
 
     async fn refuses_a_lease_past_max_worlds_or_for_something_unknown(server: TestServer) {

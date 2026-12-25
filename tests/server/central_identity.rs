@@ -129,6 +129,26 @@ every_database! {
         assert_eq!(get(&server, &path).await, richer);
     }
 
+    async fn changes_several_stats_or_none(server: TestServer) {
+        let path = format!("/v1/players/{PLAYER}/stats");
+        let change = |changes: Value| {
+            server.post(&format!("{path}/change")).with_master_key().json(json!({ "changes": changes }))
+        };
+        change(json!({ "luck": 1 })).expect_error(404, "player_not_found").await;
+        create_player(&server, stats()).await;
+        change(json!({ "charm": 1 })).expect_error(400, "unknown_stat").await;
+        change(json!({ "statPoints": 3 })).expect(200).await;
+        // Eight clicks at once spend the three points three times.
+        let spend = |_| change(json!({ "statPoints": -1, "strength": 1 })).send();
+        let answers = join_all((0..8).map(spend)).await;
+        assert_eq!(answers.iter().filter(|answer| answer.status == 200).count(), 3);
+        assert_eq!(answers.iter().filter(|answer| answer.status == 409).count(), 5);
+        change(json!({ "strength": 1, "luck": -5 })).expect_error(409, "not_enough").await;
+        let mut spent = stats();
+        spent["strength"] = json!(4);
+        assert_eq!(get(&server, &path).await, spent);
+    }
+
     async fn wears_one_registered_profession_at_a_time(server: TestServer) {
         let path = format!("/v1/players/{PLAYER}/profession");
         server.get(&path).with_master_key().expect_error(404, "profession_not_worn").await;
@@ -152,6 +172,14 @@ every_database! {
         assert_eq!(get(&server, &warrior).await, json!({ "level": 4, "exp": 0 }));
         assert_eq!(get(&server, &player).await, json!({ "level": 1, "exp": 7 }));
         server.get(&path(OTHER, "warrior")).with_master_key().expect_error(404, "progress_not_found").await;
+
+        let over = |expected: Value| {
+            let body = json!({ "level": 5, "exp": 1, "expected": expected });
+            server.put(&warrior).with_master_key().json(body)
+        };
+        over(json!({ "level": 3, "exp": 40 })).expect_error(409, "progress_changed").await;
+        over(json!({ "level": 4, "exp": 0 })).expect(204).await;
+        assert_eq!(get(&server, &warrior).await, json!({ "level": 5, "exp": 1 }));
     }
 
     async fn records_a_profession_log(server: TestServer) {
@@ -182,6 +210,59 @@ every_database! {
         put(&server, &format!("{path}/2"), json!({ "skillItem": null })).await;
         assert_eq!(get(&server, &path).await, json!({ "0": "dash", "10": "leap" }));
         assert_eq!(get(&server, &format!("/v1/identities/{OTHER}/skills")).await, json!({}));
+    }
+
+    async fn fills_only_an_empty_slot_when_asked_to(server: TestServer) {
+        for has_stats in [true, false] {
+            if has_stats {
+                create_player(&server, stats()).await;
+            }
+            let player = if has_stats { PLAYER } else { OTHER };
+            let path = format!("/v1/identities/{player}/runes");
+            let equip = |slot: usize, rune: String| {
+                let body = json!({ "runeCode": rune, "expect_empty": true });
+                server.put(&format!("{path}/{slot}")).with_master_key().json(body)
+            };
+            let answers = join_all((0..8).map(|n| equip(0, format!("rune_{n}")).send())).await;
+            assert_eq!(answers.iter().filter(|answer| answer.status == 204).count(), 1);
+            let worn = get(&server, &path).await["0"].as_str().unwrap().to_owned();
+            equip(0, "other".into()).expect_error(409, "slot_taken").await;
+            equip(1, worn).expect_error(409, "already_equipped").await;
+            if has_stats {
+                let answers = join_all((1..8).map(|slot| equip(slot, "fire".into()).send())).await;
+                assert_eq!(answers.iter().filter(|answer| answer.status == 204).count(), 1);
+            }
+        }
+    }
+
+    async fn a_skill_is_never_in_two_slots(server: TestServer) {
+        for player in [PLAYER, OTHER] {
+            if player == PLAYER {
+                create_player(&server, stats()).await;
+            }
+            let path = format!("/v1/identities/{player}/skills");
+            // The same skill, whose item has another text each time.
+            let equip = |slot: usize, item: String, code: &str, expect_empty: bool| {
+                let body = json!({ "skillItem": item, "skill_code": code, "expect_empty": expect_empty });
+                server.put(&format!("{path}/{slot}")).with_master_key().json(body)
+            };
+            let answers = join_all((0..8).map(|n| equip(n, format!("item {n}"), "dash", true).send())).await;
+            assert_eq!(answers.iter().filter(|answer| answer.status == 204).count(), 1);
+            for refused in answers.iter().filter(|answer| answer.status != 204) {
+                assert_eq!((refused.status.as_u16(), &refused.json()["error"]["code"]), (409, &json!("already_equipped")));
+            }
+            for expect_empty in [true, false] {
+                let again = equip(9, "item 9".into(), "dash", expect_empty);
+                again.expect_error(409, "already_equipped").await;
+            }
+            // Its own slot may get a new item of it, and an empty one another skill.
+            let worn = answers.iter().position(|answer| answer.status == 204).unwrap();
+            equip(worn, "newer".into(), "dash", false).expect(204).await;
+            equip(9, "leap".into(), "leap", true).expect(204).await;
+            equip(9, "slam".into(), "slam", true).expect_error(409, "slot_taken").await;
+            let slots = get(&server, &path).await;
+            assert_eq!((slots.as_object().unwrap().len(), &slots[worn.to_string()]), (2, &json!("newer")));
+        }
     }
 
     async fn keeps_runes_in_the_same_shape(server: TestServer) {

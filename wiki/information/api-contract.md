@@ -72,7 +72,7 @@ when a code has some.
 | `422` | The file is no acceptable jar |
 | `429` | Too many tries: `rate_limited`. `Retry-After` has the seconds to wait |
 | `500` | A fault of the server: `internal_error`, with `details.request_id` for the log |
-| `507` | The storage quota of the organization is used up: `quota_exceeded` |
+| `507` | The storage quota of the organization is used up: `quota_exceeded`, `mirror_quota_exceeded` |
 
 One address may send 20 passwords in a minute, over registering, signing in and changing a password. IPv6 addresses
 count by their `/64` network. When too many people sign in at once, a login waits up to 10 seconds and is then refused
@@ -157,13 +157,13 @@ entry has `id`, `action`, `created_at` and what it was about. `actor` is `user`,
 | `GET` | `/products/{id}` | optional | `{id}` is the id or the slug, here and below |
 | `PATCH` | `/products/{id}` | session, `maintainer` | Everything but the slug |
 | `PUT` | `/products/{id}/slug` | session, `admin` | `slug`. `409 product_slug_taken`, `product_slug_reserved`, or `product_slug_cooldown` for 30 days after a change |
-| `DELETE` | `/products/{id}` | session, `admin` | The body repeats `slug`, or `400 confirmation_mismatch`. The slug stays taken |
+| `DELETE` | `/products/{id}` | session, `admin` | The body repeats `slug`, or `400 confirmation_mismatch`. Deletes every version and gives the storage back. The slug stays taken |
 | `GET` | `/products/{id}/versions` | optional | Every version, the highest first |
 | `GET` | `/products/{id}/versions/latest` | optional | The latest of `?channel=`, `release` by default |
 | `PUT` | `/products/{id}/versions/{version}` | `artifact:write`, `maintainer` | [Publishes](#publishing) |
 | `GET` | `/products/{id}/versions/{version}` | optional | |
 | `GET` | `/products/{id}/versions/{version}/download` | see [Downloading](#downloading) | |
-| `DELETE` | `/products/{id}/versions/{version}` | session, `maintainer` | Gives the storage back |
+| `DELETE` | `/products/{id}/versions/{version}` | session, `maintainer` | Gives the storage back. The version published before it becomes the latest of its channel |
 
 `kind` is `bukkit_plugin`, `mod_client` or `mod_server`. A slug has 2 to 64 characters with the rules of a handle, and
 is unique on the whole server. A field without a value, such as `repo_url`, is left out of an answer.
@@ -172,7 +172,7 @@ is unique on the whole server. A field without a value, such as `repo_url`, is l
 |---|---|---|---|
 | `public` | yes | anybody | anybody |
 | `unlisted` | no | anybody with the address | any credential with `artifact:read` |
-| `private` | no | members | members, with `artifact:read` |
+| `private` | no | members, a token with `artifact:read` | members, with `artifact:read` |
 
 To everybody else a private product is `404`.
 
@@ -244,6 +244,8 @@ deletions. `state` is `installed`, `pending_update`, `pending_delete` or `failed
 }
 ```
 
+A wanted install stays until the server reports the plugin.
+
 `action` is `install`, `update` or `delete`. A server never gets an older version than it has. It asks again after
 `poll_after_seconds`.
 
@@ -267,7 +269,7 @@ server so downloads from one trusted place only.
 | `github_release` | `owner/repo@tag` | no, `422 not_a_jar` |
 
 The last three fetch the description of a release and not its jar. Use `direct_url` with the address of the file. A
-source is gone after a restart of the server; resolve it again. The limits and codes are in
+source is deleted after 24 hours; resolve it again. The limits and codes are in
 [Fetching External Sources](../security/external-fetch.md).
 
 ## News

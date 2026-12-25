@@ -208,6 +208,15 @@ pub async fn clear_latest(db: &Db, product_id: &str, channel: &str) -> Result<()
     db.execute(update("product_versions", latest).set("is_latest", false)).await.map(drop)
 }
 
+/// Makes the version that was published last the latest of its channel, if one is left. Run
+/// it in the transaction that deletes the one before.
+pub async fn name_latest(db: &Db, product_id: &str, channel: &str) -> Result<(), Error> {
+    let newest = sql(VERSION).push(" where product_id = ? and channel = ? order by published_at desc, id desc limit 1");
+    let newest = db.fetch_optional::<VersionRecord>(newest.bind(product_id).bind(channel)).await?;
+    let Some(newest) = newest else { return Ok(()) };
+    db.execute(update("product_versions", sql("id = ?").bind(newest.id)).set("is_latest", true)).await.map(drop)
+}
+
 pub async fn insert_version(db: &Db, new: NewVersion<'_>, at: Timestamp) -> Result<(), Error> {
     let row = insert("product_versions")
         .set("id", new.id)

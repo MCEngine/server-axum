@@ -23,4 +23,4 @@ pub use page_routes::{PageFamily, page_routes};
 pub use pages::PageTables;
 pub use path::PathNames;
 pub use routes::{owner, routes};
-pub use worlds::require_world;
+pub use worlds::{is_folder_name, no_such_world, require_world};
