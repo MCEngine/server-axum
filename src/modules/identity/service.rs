@@ -13,6 +13,9 @@ use crate::state::AppState;
 use crate::util::clock::Timestamp;
 use crate::util::ids::ulid;
 
+const MAX_OWNED_ORGS: i64 = 5;
+const MAX_EMAILS: usize = 5;
+
 #[derive(Clone)]
 pub struct IdentityService(AppState);
 
@@ -48,6 +51,15 @@ fn not_the_owner() -> Error {
     Error::forbidden("not_the_owner", "Only the owner can transfer ownership.")
 }
 
+/// Each organization has storage of its own, so without a limit one account fills the disk.
+async fn assert_may_own_another(tx: &Db, user_id: &str, at: Timestamp) -> Result<()> {
+    if repository::count_owned_orgs(tx, user_id, at).await? < MAX_OWNED_ORGS {
+        return Ok(());
+    }
+    let message = format!("One user owns at most {MAX_OWNED_ORGS} organizations.");
+    Err(Error::conflict("too_many_orgs", message))
+}
+
 /// Fails when a change of a member found nobody, because the member left or became the
 /// owner since it was looked at.
 fn member_found(rows: u64) -> Result<()> {
@@ -75,7 +87,7 @@ impl IdentityService {
     /// Refuses a registration whose handle or address somebody has.
     pub async fn assert_user_available(&self, new: &NewAccount) -> Result<()> {
         self.assert_handle_available(&new.handle).await?;
-        if repository::email_exists(&self.0.db, &new.email).await? {
+        if repository::email_is_held(&self.0.db, &new.email).await? {
             return Err(email_taken());
         }
         Ok(())
@@ -88,6 +100,7 @@ impl IdentityService {
         repository::insert_account(tx, &id, AccountKind::User, &new.handle, &new.display_name, at)
             .await
             .map_err(|error| lost_handle(error, &new.handle))?;
+        repository::release_unproven_email(tx, &new.email).await?;
         repository::insert_email(tx, &ulid(), &id, &new.email, true, at).await.map_err(lost_email)?;
         Ok(id)
     }
@@ -99,6 +112,7 @@ impl IdentityService {
         self.assert_handle_available(handle).await?;
         let (id, at) = (ulid(), self.0.now());
         let tx = self.0.db.begin().await?;
+        assert_may_own_another(&tx, owner_id, at).await?;
         repository::insert_account(&tx, &id, AccountKind::Org, handle, display_name, at)
             .await
             .map_err(|error| lost_handle(error, handle))?;
@@ -164,9 +178,12 @@ impl IdentityService {
         if repository::email_exists(db, email).await? {
             return Err(email_taken());
         }
-        let id = ulid();
-        let is_first = repository::list_emails(db, account_id).await?.is_empty();
-        repository::insert_email(db, &id, account_id, email, is_first, self.0.now()).await.map_err(lost_email)?;
+        let (id, own) = (ulid(), repository::list_emails(db, account_id).await?.len());
+        if own >= MAX_EMAILS {
+            let message = format!("An account has at most {MAX_EMAILS} addresses.");
+            return Err(Error::conflict("too_many_emails", message));
+        }
+        repository::insert_email(db, &id, account_id, email, own == 0, self.0.now()).await.map_err(lost_email)?;
         repository::find_email(db, &id).await?.ok_or_else(no_such_email)
     }
 
@@ -259,6 +276,7 @@ impl IdentityService {
         }
         // Demotes first: a unique index allows one owner.
         let (tx, at) = (db.begin().await?, self.0.now());
+        assert_may_own_another(&tx, to_user_id, at).await?;
         if repository::demote_owner(&tx, org_id, from_user_id, at).await? == 0 {
             return Err(not_the_owner());
         }

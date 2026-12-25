@@ -88,6 +88,11 @@ pub fn email(field: Validated<'_, String>) -> Validated<'_, String> {
     field.trim().lower().email().max(254)
 }
 
+/// An address a page may link to. Another scheme, such as `javascript:`, would run there.
+pub fn web_address(field: Validated<'_, String>) -> Validated<'_, String> {
+    field.url().check(|url| url.starts_with("https://"), "Use an address that starts with https://")
+}
+
 /// What a member may do in an organization. The order is the order of privilege.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

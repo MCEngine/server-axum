@@ -64,7 +64,7 @@ async fn update_profile(
     let change = ProfilePatch {
         display_name: validation::display_name(fields.text("displayName")).optional(),
         bio: fields.text("bio").max(4096).patch(),
-        avatar_url: fields.text("avatarUrl").url().max(2048).patch(),
+        avatar_url: validation::web_address(fields.text("avatarUrl")).max(2048).patch(),
     };
     fields.strict();
     fields.finish()?;
@@ -220,8 +220,10 @@ async fn remove_member(
     Params((handle, user_handle)): Params<(String, String)>,
     context: RequestContext,
 ) -> Result<StatusCode> {
-    let org = administered(&identity, &handle, &actor).await?;
-    let user = identity.by_handle(&user_handle).await?;
+    let (org, user) = (identity.by_handle(&handle).await?, identity.by_handle(&user_handle).await?);
+    // Nobody was asked before they were added, so everybody may leave.
+    let needed = if user.id == actor.account_id { OrgRole::Member } else { OrgRole::Admin };
+    identity.assert_may_administer(&org, &actor.account_id, needed).await?;
     identity.remove_member(&org.id, &user.id).await?;
     record_event(&audit, &actor, &org, "org.member_removed", json!({ "user": user.handle }), context).await;
     Ok(StatusCode::NO_CONTENT)

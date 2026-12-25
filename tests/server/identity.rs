@@ -124,7 +124,7 @@ every_database! {
         let changed = change(json!({ "bio": null })).await;
         assert!(changed.get("bio").is_none() && changed.get("avatar_url").is_some());
 
-        for bad in [json!({ "handle": "x" }), json!({ "avatarUrl": "no" }), json!({ "bio": "x".repeat(4097) })] {
+        for bad in [json!({ "handle": "x" }), json!({ "avatarUrl": "no" }), json!({ "avatarUrl": "javascript:alert(1)" }), json!({ "bio": "x".repeat(4097) })] {
             let request = server.patch("/api/v1/accounts/alice").by(&alice).json(bad);
             request.expect_error(400, "validation_failed").await;
         }
@@ -140,6 +140,10 @@ every_database! {
         let second = server.post("/api/v1/me/emails").by(&alice).json(add.clone()).expect(201).await;
         assert_eq!((&second["is_primary"], &second["verified"]), (&json!(false), &json!(false)));
         server.post("/api/v1/me/emails").by(&bob).json(add).expect_error(409, "email_taken").await;
+        // Whoever registers with an address that was only added gets it.
+        let victim = json!({ "email": "victim@example.com" });
+        server.post("/api/v1/me/emails").by(&alice).json(victim).expect(201).await;
+        assert_eq!(sign_up(&server, "victim", "victim@example.com").await, Value::Null);
 
         let second = second["id"].as_str().unwrap();
         let primary = format!("/api/v1/me/emails/{second}/primary");
@@ -184,9 +188,8 @@ every_database! {
 
     async fn members_come_change_and_go_and_the_owner_stays(server: TestServer) {
         let alice = server.register("alice").await;
-        for handle in ["bob", "carol"] {
-            server.register(handle).await;
-        }
+        server.register("bob").await;
+        let carol = server.register("carol").await;
         create_org(&server, &alice, "acme").await;
         create_org(&server, &alice, "other").await;
         let add = async |handle: &str, role: &str| {
@@ -212,9 +215,28 @@ every_database! {
 
         let remove = |handle: &str| server.delete(&format!("/api/v1/orgs/acme/members/{handle}")).by(&alice);
         remove("alice").expect_error(400, "cannot_remove_owner").await;
+        add("carol", "member").await;
+        server.delete("/api/v1/orgs/acme/members/bob").by(&carol).expect_error(403, "insufficient_role").await;
+        server.delete("/api/v1/orgs/acme/members/carol").by(&carol).expect(204).await;
         remove("bob").expect(204).await;
         remove("bob").expect_error(404, "not_a_member").await;
         assert_eq!(members(&server, &alice).await, pairs(&[("alice", "owner")]));
+    }
+
+    async fn one_user_owns_five_organizations_at_most(server: TestServer) {
+        let (alice, bob) = (server.register("alice").await, server.register("bob").await);
+        let create = |n: usize| {
+            let org = json!({ "handle": format!("org-{n}"), "displayName": "O" });
+            server.post("/api/v1/orgs").by(&alice).json(org).send()
+        };
+        let answers = join_all((0..8).map(create)).await;
+        assert_eq!(answers.iter().filter(|answer| answer.status == 201).count(), 5);
+        assert!(answers.iter().any(|answer| answer.json()["error"]["code"] == "too_many_orgs"));
+
+        create_org(&server, &bob, "acme").await;
+        add_member(&server, &bob, "alice", "member").await;
+        let give = server.post("/api/v1/orgs/acme/transfer").by(&bob).json(json!({ "handle": "alice" }));
+        give.expect_error(409, "too_many_orgs").await;
     }
 
     async fn ownership_moves_to_a_member_and_never_doubles(server: TestServer) {
@@ -283,6 +305,20 @@ every_database! {
         add_member(&server, &alice, "bob", "maintainer").await;
         assert_eq!(mine(&bob).await, json!({ "data": [{ "role": "maintainer", "joined_at": START, "org": org }] }));
     }
+}
+
+#[tokio::test]
+async fn an_account_has_five_addresses_at_most() {
+    let server = TestServer::with(&[]).await;
+    let alice = server.register("alice").await;
+    let add = |n: usize| {
+        let body = json!({ "email": format!("a{n}@example.com") });
+        server.post("/api/v1/me/emails").by(&alice).json(body)
+    };
+    for n in 1..5 {
+        add(n).expect(201).await;
+    }
+    add(5).expect_error(409, "too_many_emails").await;
 }
 
 #[tokio::test]
