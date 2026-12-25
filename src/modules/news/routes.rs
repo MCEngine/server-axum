@@ -71,7 +71,7 @@ async fn create(
     context: RequestContext,
     body: JsonBody,
 ) -> Result<Response> {
-    news.assert_author(&actor.account_id).await?;
+    news.assert_author(&actor.account_id)?;
     let mut fields = body.fields();
     let new = NewNews {
         author_account_id: actor.account_id.clone(),
@@ -95,7 +95,7 @@ async fn edit(
     context: RequestContext,
     body: JsonBody,
 ) -> Result<Response> {
-    let existing = news.own(&id, &actor.account_id).await?;
+    news.assert_author(&actor.account_id)?;
     let mut fields = body.fields();
     let change = Edit {
         title: title(fields.text("title")).optional(),
@@ -104,6 +104,7 @@ async fn edit(
         hidden: fields.boolean("hidden").optional(),
     };
     fields.finish()?;
+    let existing = news.changeable(&id, &actor.account_id, change.only_hides()).await?;
 
     let action = match change.hidden {
         None => "news.edited",
@@ -122,7 +123,8 @@ async fn remove(
     Params(id): Params<String>,
     context: RequestContext,
 ) -> Result<Response> {
-    let existing = news.own(&id, &actor.account_id).await?;
+    news.assert_author(&actor.account_id)?;
+    let existing = news.changeable(&id, &actor.account_id, false).await?;
     news.delete(&existing.id).await?;
     record_event(&audit, &actor, "news.deleted", &existing, context).await;
     Ok(StatusCode::NO_CONTENT.into_response())

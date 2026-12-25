@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use url::Url;
 
+use crate::util::ids::is_ulid;
 use crate::util::logger::LogLevel;
 use crate::util::{checks, js};
 
@@ -77,7 +78,7 @@ pub struct Config {
     pub trusted_proxy_hops: usize,
     pub registration_enabled: bool,
 
-    /// Lower-case handles that may write news. Empty means nobody.
+    /// Ids of the accounts that may write news. Empty means nobody.
     pub news_authors: Vec<String>,
     pub demo_account: Option<DemoAccount>,
 
@@ -140,7 +141,7 @@ impl Config {
             storage_dir: env.text("STORAGE_DIR", "./storage", 1, usize::MAX).into(),
             trusted_proxy_hops: env.integer("TRUSTED_PROXY_HOPS", 0, 0, 10) as usize,
             registration_enabled: env.choice("REGISTRATION_ENABLED", true, &[("true", true), ("false", false)]),
-            news_authors: comma_list(&env.text("NEWS_AUTHORS", "", 0, usize::MAX)),
+            news_authors: env.account_ids("NEWS_AUTHORS"),
             demo_account: env.demo_account(),
             central_key: env.central_key(),
             central_rate_limit_per_minute: env.integer("MCCENTRAL_RATE_LIMIT_PER_MINUTE", 60, 1, 1_000_000) as u32,
@@ -182,10 +183,6 @@ impl Config {
     pub fn is_production(&self) -> bool {
         self.environment == Environment::Production
     }
-}
-
-fn comma_list(value: &str) -> Vec<String> {
-    value.split(',').map(|part| js::trim(part).to_lowercase()).filter(|part| !part.is_empty()).collect()
 }
 
 /// Reads keys and collects what is wrong with them. A bad key reads as its default, and
@@ -278,6 +275,15 @@ impl<F: Fn(&str) -> Option<String>> Reader<F> {
         value
     }
 
+    fn account_ids(&mut self, key: &str) -> Vec<String> {
+        let list = (self.lookup)(key).unwrap_or_default();
+        let ids: Vec<_> = list.split(',').map(js::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();
+        if let Some(wrong) = ids.iter().find(|id| !is_ulid(id)) {
+            self.problem(key, format!("'{wrong}' is no account id. Read the id at /api/v1/accounts/{{handle}}"));
+        }
+        ids
+    }
+
     fn demo_account(&mut self) -> Option<DemoAccount> {
         let enabled = self.choice("DEMO_ACCOUNT_ENABLED", false, &[("true", true), ("false", false)]);
         let account = DemoAccount {
@@ -338,12 +344,12 @@ mod tests {
     fn reads_what_it_is_given() {
         let config = test_config(&[
             ("PORT", "8080"),
-            ("NEWS_AUTHORS", " Editor, ,second"),
+            ("NEWS_AUTHORS", " 01J8ZK3V7QYB2M4N6P8R0S1T2W, "),
             ("CENTRAL_EMBEDDING_MODEL", "OpenAI/X"),
             ("MCCENTRAL_WORLD_BUNDLE_MAX_MB", "2"),
         ]);
         assert_eq!(config.port, 8080);
-        assert_eq!(config.news_authors, ["editor", "second"]);
+        assert_eq!(config.news_authors, ["01J8ZK3V7QYB2M4N6P8R0S1T2W"]);
         assert_eq!(config.central_embedding_model, "openai/x");
         assert_eq!(config.central_world_bundle_max_bytes, 2 * 1024 * 1024);
     }
@@ -356,6 +362,7 @@ mod tests {
             ("PORT", "80.5", "Expected integer, received float"),
             ("JWT_SECRET", "short", "String must contain at least 32 character(s)"),
             ("MCCENTRAL_SERVER_API_KEY", "short", "String must contain at least 32 character(s)"),
+            ("NEWS_AUTHORS", "editor", "'editor' is no account id. Read the id at /api/v1/accounts/{handle}"),
             ("ACCESS_TOKEN_TTL_SECONDS", "0", "Number must be greater than 0"),
             ("PANEL_ORIGIN", "nowhere", "Invalid url"),
             ("DEMO_ACCOUNT_EMAIL", "nobody", "Invalid email"),
