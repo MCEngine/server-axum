@@ -15,7 +15,7 @@ updated: 2026-12-27
 
 - `/api/v1`: `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`: complete, see [[repository-map]]
 - Central routes of every plugin family, with MCPass, MCBackpack, MCAchievement and MCParty, and the brain: complete
-- Migrations 001 to 038 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
+- Migrations 001 to 039 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
 - Container image: written, never built, see [[container-image]]
 
 ## Build and Test Health

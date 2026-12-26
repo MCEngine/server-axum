@@ -308,7 +308,7 @@ here belong to MCMultiverse and MCRealm.
 | Table | Key | Notes |
 |---|---|---|
 | `universe_accounts` | (`account_type`, `account_uuid`) | |
-| `universe_account_property` | the account | `inventory_page_limit` and `enderchest_page_limit`, 1 by default |
+| `universe_account_property` | the account | `inventory_page_limit`, `enderchest_page_limit` and `personal_world_limit`, 1 by default |
 | `universe_account_session` | the account | The game server that holds the account, and since when |
 | `universe_account_membership` | the account | One `membership_type`, with an optional `expires_at` |
 | `universe_account_names` | the account | `name`, unique inside its `account_type`. It finds an account and is no key of anything |

@@ -12,7 +12,7 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::access_routes::{AccessPlace, Place, access_routes};
-use super::accounts::{self, PageLimits};
+use super::accounts::{self, Limits, MAX_PERSONAL_WORLDS};
 use super::chests::{self, Block};
 use super::contents::contents;
 use super::path::PathNames;
@@ -36,6 +36,7 @@ pub fn routes(is_world_name: NameRule, guard: WorldGuard) -> Router<AppState> {
     Router::new()
         .route("/accounts/{accountType}/{accountUuid}", get(read_account).put(save_account))
         .route("/accounts/{accountType}/{accountUuid}/property", patch(set_limits))
+        .route("/accounts/{accountType}/{accountUuid}/personal-worlds", post(add_personal_worlds))
         .route("/accounts/{accountType}/{accountUuid}/session", post(acquire_session).delete(release_session))
         .route("/worlds", get(list_worlds))
         .route("/worlds/by-name/{name}", get(move |app, path| read_world_by_name(app, path, is_world_name)))
@@ -83,18 +84,32 @@ async fn read_account(State(app): State<AppState>, path: PathNames) -> Result<Js
 async fn set_limits(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
     let account = path.account()?;
     let mut fields = body.fields();
-    let limits = PageLimits {
+    let limits = Limits {
         inventory: fields.int("inventory_page_limit").min(1).max(1000).optional(),
         enderchest: fields.int("enderchest_page_limit").min(1).max(1000).optional(),
+        personal_worlds: fields.int("personal_world_limit").min(0).max(MAX_PERSONAL_WORLDS).optional(),
     };
-    let is_empty = fields.is_valid() && limits.inventory.is_none() && limits.enderchest.is_none();
+    let is_empty = fields.is_valid()
+        && limits.inventory.is_none()
+        && limits.enderchest.is_none()
+        && limits.personal_worlds.is_none();
     fields.strict();
     if is_empty {
-        fields.issue("", "Give inventory_page_limit, enderchest_page_limit, or both.");
+        fields.issue("", "Give at least one limit.");
     }
     fields.finish()?;
 
     let account = accounts::set_limits(&app.db, &account, limits, app.now()).await?.ok_or_else(no_such_account)?;
+    Ok(Json(json!({ "account": account })))
+}
+
+async fn add_personal_worlds(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let account = path.account()?;
+    let mut fields = body.fields();
+    let amount = fields.int("add").min(1).max(MAX_PERSONAL_WORLDS).required();
+    fields.strict();
+    fields.finish()?;
+    let account = accounts::add_personal_worlds(&app.db, &account, amount, app.now()).await?;
     Ok(Json(json!({ "account": account })))
 }
 
@@ -166,7 +181,7 @@ async fn save_world(
             .max(MAX_WORLD_NAME)
             .check(|name| is_world_name(name), "Not a world name.")
             .required(),
-        environment: fields.choice("environment", &["normal", "nether", "the_end"]).default("normal"),
+        environment: fields.choice("environment", &["normal", "nether", "the_end", "void"]).default("normal"),
         owner: owner(&mut fields),
     };
     fields.finish()?;
