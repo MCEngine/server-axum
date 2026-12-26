@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::accounts::ensure_account;
+use super::parcels::{NewParcel, ParcelTable};
 use super::sessions;
 use crate::db::{Db, Error, Insert, Sql, insert, sql};
 use crate::error::Error as ApiError;
@@ -16,6 +17,7 @@ pub struct PageTables {
     pub page_key: &'static [&'static str],
     pub equipment: &'static str,
     pub equipment_key: &'static [&'static str],
+    pub parcels: ParcelTable,
 }
 
 impl PageTables {
@@ -75,6 +77,10 @@ pub struct Snapshot {
     pub inventory: Vec<NewPage>,
     pub equipment: Option<String>,
     pub enderchest: Vec<NewPage>,
+    /// Items that leave the account with this save.
+    pub sent: Vec<NewParcel>,
+    /// The parcels whose items are in the pages of this save.
+    pub received: Vec<String>,
 }
 
 /// Who saves: only the server that holds the session lock of the account may.
@@ -136,6 +142,8 @@ impl PageStore {
             let row = self.row(self.tables.equipment, key, contents, at);
             tx.execute(row.or_update(self.tables.equipment_key, &["contents", "updated_at"])).await?;
         }
+        self.tables.parcels.receive(&tx, key, &snapshot.received, at).await?;
+        self.tables.parcels.send(&tx, &snapshot.sent, &session.server_id, at).await?;
         Ok(tx.commit().await?)
     }
 

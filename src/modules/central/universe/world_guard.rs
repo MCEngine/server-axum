@@ -1,7 +1,7 @@
 //! Who may write what a world holds.
 
 use super::sessions;
-use crate::db::Db;
+use crate::db::{self, Db};
 use crate::error::{Error, Result};
 use crate::modules::central::http::AccountKey;
 use crate::modules::central::mcrealm::leases;
@@ -26,16 +26,16 @@ pub struct WorldWriter {
 }
 
 impl WorldWriter {
-    /// Refuses a server that does not have the world. Run it in the transaction of the
+    /// Whether the server has the world. Run it in the transaction of the
     /// write: it locks the row that names the server, so nobody takes the world before the
     /// write is done.
     ///
     /// A lease that expired still counts while it names the server, because then no other
     /// had the world. A server without instances names nobody. It may write as long as no
     /// instance has the world.
-    pub async fn require(&self, tx: &Db, world_id: &str, now: Timestamp) -> Result<()> {
+    pub async fn has(&self, tx: &Db, world_id: &str, now: Timestamp) -> Result<bool, db::Error> {
         let server_id = self.server_id.as_deref();
-        let is_allowed = match (self.guard, server_id) {
+        Ok(match (self.guard, server_id) {
             (WorldGuard::Session, Some(server_id)) => {
                 let world = AccountKey { account_type: WORLD.to_owned(), account_uuid: world_id.to_owned() };
                 sessions::renew(tx, &world, server_id, now).await?.is_some()
@@ -43,8 +43,12 @@ impl WorldWriter {
             (WorldGuard::Session, None) => false,
             (WorldGuard::Lease, Some(server_id)) => leases::lock(tx, world_id, server_id).await?,
             (WorldGuard::Lease, None) => leases::locate(tx, world_id, now).await?.is_none(),
-        };
-        if is_allowed {
+        })
+    }
+
+    /// Answers 409 to a server that does not have the world.
+    pub async fn require(&self, tx: &Db, world_id: &str, now: Timestamp) -> Result<()> {
+        if self.has(tx, world_id, now).await? {
             return Ok(());
         }
         Err(match self.guard {

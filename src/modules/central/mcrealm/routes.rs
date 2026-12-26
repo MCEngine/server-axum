@@ -19,8 +19,8 @@ use crate::http::{JsonBody, Validated};
 use crate::modules::central::access::RuleTable;
 use crate::modules::central::http::uuid;
 use crate::modules::central::universe::{
-    AccessPlace, PageFamily, PageTables, PathNames, Place, access_routes, delete_routes, is_folder_name, owner,
-    page_routes,
+    AccessPlace, PageFamily, PageTables, ParcelTable, PathNames, Place, WorldGuard, access_routes, delete_routes,
+    is_folder_name, owner, page_routes, parcel_routes,
 };
 use crate::state::AppState;
 
@@ -48,6 +48,7 @@ pub fn routes() -> Router<AppState> {
         .merge(access_routes::<RealmPlace>("/realms/{realmId}"))
         .merge(page_routes::<RealmPages>("/realms/{realmId}"))
         .merge(delete_routes::<RealmPages>())
+        .merge(parcel_routes::<RealmPages>(WorldGuard::Lease))
         .route("/accounts/{accountType}/{accountUuid}/realms", get(list_realms_of_account))
 }
 
@@ -73,6 +74,7 @@ impl PageFamily for RealmPages {
         page_key: &["realm_id", "account_type", "account_uuid", "page_number"],
         equipment: "mcrealm_account_equipment",
         equipment_key: &["realm_id", "account_type", "account_uuid"],
+        parcels: ParcelTable { name: "mcrealm_item_parcels", has_realms: true },
     };
 
     async fn realm(app: &AppState, path: &PathNames) -> Result<Option<String>> {

@@ -18,3 +18,9 @@ Plan, in this order: chest writes only for the server that has the world, items 
 - `WorldWriter::require` in `src/modules/central/universe/world_guard.rs` checks the lock in the transaction of the write and locks its row: the session of the world for MCMultiverse, the lease for MCRealm.
 - Breaking for MCMultiverse before 0.14.0, which sends no `server_id`, and for MCRealm before 0.15.0 on a server without instances, which sends one it has no lease for.
 - Tests: `only_the_server_that_holds_a_world_writes_its_chests`, `a_world_that_changes_hands_keeps_the_chest_of_its_new_server`, `only_the_instance_that_has_a_world_loaded_writes_its_chests`.
+
+### Task 2, `feat/item-parcel`
+
+- Migration `037` adds `mcmultiverse_item_parcels` and `mcrealm_item_parcels`, the outbox of items that leave an account. The rules are in [[0011-items-travel-in-parcels]].
+- A snapshot takes `sent` and `received`, and `/item-parcels/claim`, `/finish` and `/claimed` serve what falls to the ground.
+- Tests: `tests/server/central_item_parcels.rs`, with claims that race and requests that are sent twice.

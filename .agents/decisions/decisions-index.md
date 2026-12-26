@@ -18,3 +18,4 @@ updated: 2026-12-24
 - 0008 accepted: [[0008-no-cors-layer|No CORS Layer]]
 - 0009 accepted: [[0009-rust-and-axum|Rust and axum]]
 - 0010 accepted: [[0010-own-layer-over-sqlx|Own Layer Over sqlx]]
+- 0011 accepted: [[0011-items-travel-in-parcels|Items Travel in Parcels]]

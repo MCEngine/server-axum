@@ -323,13 +323,41 @@ Page routes, under `/api/mcmultiverse/accounts/{type}/{uuid}` and
 | `GET` | `/inventory`, `/enderchest` | | `{pages}` by page number |
 | `GET` / `PUT` | `/inventory/{page}`, `/enderchest/{page}` | `PUT`: `{contents, session}`; page 1 to 1000 | `{page}`; `404 page_not_found` |
 | `GET` / `PUT` | `/equipment` | `PUT`: `{contents, session}` | `{equipment}`; `404 equipment_not_found` |
-| `PUT` | `/snapshot` | `{inventory: [{page_number, contents}], equipment, enderchest: [...], session}` | `{saved: true}`; every write and the release in one transaction |
+| `PUT` | `/snapshot` | `{inventory: [{page_number, contents}], equipment, enderchest: [...], sent: [parcel], received: [id], session}` | `{saved: true}`; every write and the release in one transaction. For `sent` and `received` see [items on their way](#items-on-their-way) |
+| `GET` | `/item-parcels` | | `{item_parcels: [{id, contents}]}`, the oldest 20 parcels the account did not get yet |
 
 Every write names its `session`: `{server_id, release?}`. The server must hold the session of the account, or the answer
 is `409 session_lost` and nothing is written. `release: true` ends the session with the write. So a game server that
 stalled and lost a player cannot write old items over new ones. `server_id` is a UUID the game server makes at each
 start. Something that changes the pages of an account that is offline takes the session first.
 Under `/api/mcrealm` an unknown realm is `404 realm_not_found`.
+
+### Items on their way
+
+Items that leave an account travel in a parcel. The snapshot that empties the page stores the parcel in the same
+transaction, so after a crash the items are in one of the two places and never in both or in none. A parcel is
+`{id, contents}` with a UUID the game server makes, and where it goes:
+
+- `account: {account_type, account_uuid}`, an account that gets the items. Under `/api/mcrealm` also `realm_id`, the
+  realm the items are in. The server of that account reads `/item-parcels`, puts the items into the pages, and saves
+  them with the ids in `received`.
+- `world_id`, `x`, `y`, `z`, a block where the items fall. `is_dropped: true` says that the server of the session
+  drops them itself at the same moment, so nobody else claims them.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/item-parcels/claim` | `{claimed_by, server_id?, world_ids, known?}` | `{item_parcels: [{id, world_id, x, y, z, contents}]}`, at most 20 parcels that this server alone drops now |
+| `POST` | `/item-parcels/finish` | `{claimed_by, ids}` | `{finished: true}`; the parcels are on the ground and the world is saved |
+| `GET` | `/item-parcels/claimed` | | `{item_parcels: [{id, world_id, x, y, z, claimed_by, claimed_at}]}`, what was claimed and not finished |
+
+`claimed_by` is the UUID a game server makes at each start. `server_id` is the one the chests of the world ask for, and
+a world the server does not have gives nothing. A claim answers a parcel again to the server that has it, because the
+first answer may be lost, so the server names the parcels it knows in `known`. A list has at most 5000 ids.
+
+The database cannot know whether items that were claimed reached the ground when the game server crashed. Such a parcel
+stays in `/item-parcels/claimed` with its items, and nothing drops it again on its own. An owner who sees that the items
+are gone sets `claimed_by` of the row to `null`. The row of a finished parcel has no items, and is deleted after 30
+days. Until then the same request sent twice brings no items back.
 
 MCRealm only:
 
