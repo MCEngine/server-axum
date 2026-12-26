@@ -44,7 +44,7 @@ impl PageTables {
             tx.execute(rows.bind(&key.account_type).bind(&key.account_uuid)).await?;
         }
         self.parcels.inherit(&tx, key, deletion.heir.as_ref(), at).await?;
-        self.parcels.send(&tx, &deletion.sent, &deletion.server_id, at).await?;
+        self.parcels.send(&tx, &deletion.sent, at).await?;
         Ok(tx.commit().await?)
     }
 }
@@ -153,7 +153,7 @@ impl PageStore {
             tx.execute(row.or_update(self.tables.equipment_key, &["contents", "updated_at"])).await?;
         }
         self.tables.parcels.receive(&tx, key, &snapshot.received, at).await?;
-        self.tables.parcels.send(&tx, &snapshot.sent, &session.server_id, at).await?;
+        self.tables.parcels.send(&tx, &snapshot.sent, at).await?;
         Ok(tx.commit().await?)
     }
 

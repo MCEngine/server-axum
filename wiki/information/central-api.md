@@ -342,8 +342,7 @@ transaction, so after a crash the items are in one of the two places and never i
 - `account: {account_type, account_uuid}`, an account that gets the items. Under `/api/mcrealm` also `realm_id`, the
   realm the items are in. The server of that account reads `/item-parcels`, puts the items into the pages, and saves
   them with the ids in `received`.
-- `world_id`, `x`, `y`, `z`, a block where the items fall. `is_dropped: true` says that the server of the session
-  drops them itself at the same moment, so nobody else claims them.
+- `world_id`, `x`, `y`, `z`, a block where the items fall.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
