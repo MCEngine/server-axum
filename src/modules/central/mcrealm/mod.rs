@@ -14,6 +14,7 @@ use axum::Router;
 
 pub use instances::leases;
 
+use super::activity::{ActivityFamily, ActivityTables, activity_routes};
 use super::universe::{self, WorldGuard};
 use crate::state::AppState;
 
@@ -27,4 +28,22 @@ pub fn routes() -> Router<AppState> {
         .merge(routes::routes())
         .merge(instances::routes())
         .merge(bundles::routes())
+        .merge(activity_routes::<Realms>("mcrealm_item_parcels"))
+}
+
+/// The activity of MCRealm.
+struct Realms;
+
+impl ActivityFamily for Realms {
+    const ACTIVITY: &'static ActivityTables = &ActivityTables {
+        event: "mcrealm_activity_event",
+        audit: "mcrealm_activity_audit",
+        stay: "mcrealm_activity_stay",
+        first: "mcrealm_activity_first",
+        sample: "mcrealm_activity_sample",
+        period: "mcrealm_activity_period",
+        state: "mcrealm_activity_state",
+        server: "mcrealm_activity_server",
+        has_realms: true,
+    };
 }
