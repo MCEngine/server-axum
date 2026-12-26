@@ -56,9 +56,15 @@ pub async fn account(db: &Db, owner: &Owner, platform_id: i64) -> Result<Option<
     db.fetch_optional(query.bind(&owner.account_type).bind(&owner.account_uuid).bind(platform_id)).await
 }
 
-/// Forgets the keys of an account on every platform.
-pub async fn delete_accounts(db: &Db, owner: &Owner) -> Result<(), Error> {
-    let delete = sql("delete from mcagents_accounts where account_type = ? and account_uuid = ?");
+/// Forgets the key of an account on one platform, or on every platform when none is named.
+pub async fn delete_accounts(db: &Db, owner: &Owner, platform_id: Option<i64>) -> Result<(), Error> {
+    let delete = match platform_id {
+        Some(platform) => {
+            sql("delete from mcagents_accounts where platform_id = ? and account_type = ? and account_uuid = ?")
+                .bind(platform)
+        }
+        None => sql("delete from mcagents_accounts where account_type = ? and account_uuid = ?"),
+    };
     db.execute(delete.bind(&owner.account_type).bind(&owner.account_uuid)).await.map(drop)
 }
 

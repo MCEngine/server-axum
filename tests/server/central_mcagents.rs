@@ -93,7 +93,10 @@ every_database! {
         }
         let path = format!("accounts?{OWNER}&platform_id=1");
         assert_eq!(get(&server, &path).await["token"], "enc:2");
-        server.delete(&format!("/api/mcagents/accounts?{OWNER}")).with_master_key().expect(204).await;
+        for elsewhere in ["&platform_id=2", ""] {
+            assert_eq!(get(&server, &path).await["token"], "enc:2");
+            server.delete(&format!("/api/mcagents/accounts?{OWNER}{elsewhere}")).with_master_key().expect(204).await;
+        }
         missing(&server, &path, "account_not_found").await;
         let nowhere = of_player(json!({ "platform_id": 9, "token": "x" }));
         assert_eq!(post(&server, "accounts", nowhere, 404).await["error"]["code"], "platform_not_found");

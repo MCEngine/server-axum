@@ -45,8 +45,9 @@ async fn account(State(app): State<AppState>, query: Query) -> Result<Json<Accou
 async fn delete_accounts(State(app): State<AppState>, query: Query) -> Result<StatusCode> {
     let mut fields = query.fields();
     let owner = owner(&mut fields);
+    let platform = fields.query_int("platform_id").positive().optional();
     fields.finish()?;
-    repository::delete_accounts(&app.db, &owner).await?;
+    repository::delete_accounts(&app.db, &owner, platform).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

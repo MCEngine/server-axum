@@ -179,7 +179,7 @@ Here `account_type` has up to 50 characters and `account_uuid` up to 64, in any 
 | `GET` | `/models/find` | `?platform_id&model_id` | The model |
 | `POST` | `/accounts` | `{account_type, account_uuid, platform_id, token}` | The account; a second save replaces the token |
 | `GET` | `/accounts` | `?account_type&account_uuid&platform_id` | The account |
-| `DELETE` | `/accounts` | `?account_type&account_uuid` | `204`; the keys of that account for every platform |
+| `DELETE` | `/accounts` | `?account_type&account_uuid&platform_id?` | `204`; the key of that account for the platform, or for every platform when none is named |
 | `POST` | `/sessions` | `{account_type, account_uuid, platform_id, model_id}` | `204`; the one active model of the account |
 | `GET` | `/sessions` | `?account_type&account_uuid` | The session |
 | `POST` | `/modes` | `{account_type, account_uuid, agent_mode}` with `agentic`, `filter` or `manual` | `204`; how often the account is asked before an AI tool runs |
