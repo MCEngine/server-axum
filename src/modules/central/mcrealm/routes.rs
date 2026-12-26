@@ -19,7 +19,8 @@ use crate::http::{JsonBody, Validated};
 use crate::modules::central::access::RuleTable;
 use crate::modules::central::http::uuid;
 use crate::modules::central::universe::{
-    AccessPlace, PageFamily, PageTables, PathNames, Place, access_routes, is_folder_name, owner, page_routes,
+    AccessPlace, PageFamily, PageTables, PathNames, Place, access_routes, delete_routes, is_folder_name, owner,
+    page_routes,
 };
 use crate::state::AppState;
 
@@ -46,6 +47,8 @@ pub fn routes() -> Router<AppState> {
         .route("/worlds/{worldId}/realm", get(read_realm_of_world))
         .merge(access_routes::<RealmPlace>("/realms/{realmId}"))
         .merge(page_routes::<RealmPages>("/realms/{realmId}"))
+        .merge(delete_routes::<RealmPages>())
+        .route("/accounts/{accountType}/{accountUuid}/realms", get(list_realms_of_account))
 }
 
 struct RealmPlace;
@@ -108,6 +111,11 @@ async fn save_realm_type(State(app): State<AppState>, path: PathNames, body: Jso
 
 async fn list_realms(State(app): State<AppState>) -> Result<Json<Value>> {
     Ok(Json(json!({ "realms": realms::list(&app.db).await? })))
+}
+
+/// The realms that store something of an account.
+async fn list_realms_of_account(State(app): State<AppState>, path: PathNames) -> Result<Json<Value>> {
+    Ok(Json(json!({ "realm_ids": realms::ids_of_account(&app.db, &path.account()?).await? })))
 }
 
 async fn create_realm(State(app): State<AppState>, body: JsonBody) -> Result<Response> {

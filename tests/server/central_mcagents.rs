@@ -93,7 +93,10 @@ every_database! {
         }
         let path = format!("accounts?{OWNER}&platform_id=1");
         assert_eq!(get(&server, &path).await["token"], "enc:2");
-        server.delete(&format!("/api/mcagents/accounts?{OWNER}")).with_master_key().expect(204).await;
+        for elsewhere in ["&platform_id=2", ""] {
+            assert_eq!(get(&server, &path).await["token"], "enc:2");
+            server.delete(&format!("/api/mcagents/accounts?{OWNER}{elsewhere}")).with_master_key().expect(204).await;
+        }
         missing(&server, &path, "account_not_found").await;
         let nowhere = of_player(json!({ "platform_id": 9, "token": "x" }));
         assert_eq!(post(&server, "accounts", nowhere, 404).await["error"]["code"], "platform_not_found");
@@ -109,6 +112,16 @@ every_database! {
         assert_eq!(get(&server, &path).await, of_player(json!({
             "platform_id": 1, "model_id": "c/d", "created_at": START, "updated_at": "2026-01-02T00:00:00.000Z",
         })));
+    }
+
+    async fn keeps_one_mode_per_account(server: TestServer) {
+        let path = format!("modes?{OWNER}");
+        missing(&server, &path, "mode_not_found").await;
+        for mode in ["manual", "agentic"] {
+            post(&server, "modes", of_player(json!({ "agent_mode": mode })), 204).await;
+        }
+        assert_eq!(get(&server, &path).await["agent_mode"], "agentic");
+        post(&server, "modes", of_player(json!({ "agent_mode": "root" })), 400).await;
     }
 
     async fn numbers_logs_and_lists_the_newest_first(server: TestServer) {

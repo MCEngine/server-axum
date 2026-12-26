@@ -297,4 +297,54 @@ every_database! {
         };
         join_all((0..RACERS).map(create)).await;
     }
+
+    async fn finds_an_account_by_its_unique_name(server: TestServer) {
+        let party = |n: usize| format!("{BASE}/accounts/party/{}/name", id(n));
+        let name = |n: usize, name: &str| server.put(&party(n)).with_master_key().json(json!({ "name": name }));
+        name(1, "the-boys").expect(200).await;
+        name(1, "the-boys").expect(200).await;
+        name(2, "the-boys").expect_error(409, "name_taken").await;
+        name(2, "The Boys").expect_error(400, "validation_failed").await;
+        name(2, "the-girls").expect(200).await;
+
+        let found = get(&server, &format!("{BASE}/account-names/party/the-boys")).await;
+        assert_eq!(found["account"], json!({ "account_type": "party", "account_uuid": id(1), "name": "the-boys" }));
+        let missing = format!("{BASE}/account-names/clan/the-boys");
+        server.get(&missing).with_master_key().expect_error(404, "name_not_found").await;
+        let search = |query: &str| format!("{BASE}/account-names?account_type=party&{query}");
+        let names = |found: Value| found["accounts"].as_array().unwrap().iter().map(|a| a["name"].clone()).collect::<Vec<_>>();
+        assert_eq!(names(get(&server, &search("name=the-")).await), ["the-boys", "the-girls"]);
+        assert_eq!(names(get(&server, &search("name=the-&limit=1")).await), ["the-boys"]);
+        assert_eq!(names(get(&server, &search("name=%25")).await), Vec::<Value>::new());
+
+        assert_eq!(server.delete(&party(1)).with_master_key().expect(200).await["cleared"], true);
+        name(2, "the-boys").expect(200).await;
+        assert_eq!(get(&server, &party(2)).await["account"]["name"], "the-boys");
+    }
+
+    async fn a_player_takes_the_name_minecraft_gave_them(server: TestServer) {
+        for n in [1, 2] {
+            put(&server, &format!("{BASE}/accounts/player/{}/name", id(n)), json!({ "name": "steve_01" })).await;
+        }
+        let found = get(&server, &format!("{BASE}/account-names/player/steve_01")).await;
+        assert_eq!(found["account"]["account_uuid"], id(2));
+    }
+
+    async fn deletes_an_account_only_for_the_server_that_holds_it(server: TestServer) {
+        put(&server, &format!("{ACCOUNT}/name"), json!({ "name": "steve" })).await;
+        take_session(&server, SERVER_A).await;
+        for path in ["inventory/1", "enderchest/1", "equipment"] {
+            put(&server, &format!("{ACCOUNT}/{path}"), page("aW52")).await;
+        }
+        let delete = |id: &str| server.delete(ACCOUNT).with_master_key().json(json!({ "server_id": id }));
+        delete(SERVER_B).expect_error(409, "session_lost").await;
+        assert_eq!(get(&server, &format!("{ACCOUNT}/inventory/1")).await["page"]["contents"], "aW52");
+
+        delete(SERVER_A).expect(200).await;
+        for path in ["", "/inventory/1", "/enderchest/1", "/equipment", "/name"] {
+            server.get(&format!("{ACCOUNT}{path}")).with_master_key().expect(404).await;
+        }
+        delete(SERVER_A).expect_error(409, "session_lost").await;
+        server.put(ACCOUNT).with_master_key().expect(201).await;
+    }
 }

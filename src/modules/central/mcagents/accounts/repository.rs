@@ -1,4 +1,4 @@
-//! Every statement about keys and selected models.
+//! Every statement about keys, selected models and modes.
 
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +28,16 @@ pub struct Session {
     updated_at: Timestamp,
 }
 
+/// How often an account is asked before an AI tool runs.
+#[derive(Deserialize, Serialize)]
+pub struct Mode {
+    account_type: String,
+    account_uuid: String,
+    agent_mode: String,
+    created_at: Timestamp,
+    updated_at: Timestamp,
+}
+
 pub async fn save_account(db: &Db, owner: &Owner, platform_id: i64, token: &str, at: Timestamp) -> Result<(), Error> {
     let row = insert("mcagents_accounts")
         .set("account_type", &owner.account_type)
@@ -46,9 +56,15 @@ pub async fn account(db: &Db, owner: &Owner, platform_id: i64) -> Result<Option<
     db.fetch_optional(query.bind(&owner.account_type).bind(&owner.account_uuid).bind(platform_id)).await
 }
 
-/// Forgets the keys of an account on every platform.
-pub async fn delete_accounts(db: &Db, owner: &Owner) -> Result<(), Error> {
-    let delete = sql("delete from mcagents_accounts where account_type = ? and account_uuid = ?");
+/// Forgets the key of an account on one platform, or on every platform when none is named.
+pub async fn delete_accounts(db: &Db, owner: &Owner, platform_id: Option<i64>) -> Result<(), Error> {
+    let delete = match platform_id {
+        Some(platform) => {
+            sql("delete from mcagents_accounts where platform_id = ? and account_type = ? and account_uuid = ?")
+                .bind(platform)
+        }
+        None => sql("delete from mcagents_accounts where account_type = ? and account_uuid = ?"),
+    };
     db.execute(delete.bind(&owner.account_type).bind(&owner.account_uuid)).await.map(drop)
 }
 
@@ -73,5 +89,22 @@ pub async fn select_model(
 pub async fn session(db: &Db, owner: &Owner) -> Result<Option<Session>, Error> {
     let query = sql("select account_type, account_uuid, platform_id, model_id, created_at, updated_at \
                      from mcagents_sessions where account_type = ? and account_uuid = ?");
+    db.fetch_optional(query.bind(&owner.account_type).bind(&owner.account_uuid)).await
+}
+
+pub async fn select_mode(db: &Db, owner: &Owner, agent_mode: &str, at: Timestamp) -> Result<(), Error> {
+    let row = insert("mcagents_modes")
+        .set("account_type", &owner.account_type)
+        .set("account_uuid", &owner.account_uuid)
+        .set("agent_mode", agent_mode)
+        .set("created_at", at)
+        .set("updated_at", at)
+        .or_update(&["account_type", "account_uuid"], &["agent_mode", "updated_at"]);
+    db.execute(row).await.map(drop)
+}
+
+pub async fn mode(db: &Db, owner: &Owner) -> Result<Option<Mode>, Error> {
+    let query = sql("select account_type, account_uuid, agent_mode, created_at, updated_at \
+                     from mcagents_modes where account_type = ? and account_uuid = ?");
     db.fetch_optional(query.bind(&owner.account_type).bind(&owner.account_uuid)).await
 }

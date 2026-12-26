@@ -15,9 +15,9 @@ The central server of the MCEngine Minecraft plugins, written in Rust with axum.
 With Docker, in a clone of this repository:
 
 ```bash
-docker build -t server-axum:1.1.0 .
+docker build -t server-axum:1.2.0 .
 docker run -d --name server-axum -p 3000:3000 -v server-axum-data:/data \
-  -e JWT_SECRET="$(openssl rand -hex 32)" server-axum:1.1.0
+  -e JWT_SECRET="$(openssl rand -hex 32)" server-axum:1.2.0
 ```
 
 Or with Rust 1.100 or newer and a C compiler:

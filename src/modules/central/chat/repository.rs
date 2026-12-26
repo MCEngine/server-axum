@@ -19,7 +19,7 @@ pub struct Turn {
 }
 
 pub struct NewSession {
-    pub mode: &'static str,
+    pub plugin: String,
     pub model_id: String,
     pub turns: Vec<Turn>,
     pub total_tokens: i64,
@@ -28,7 +28,7 @@ pub struct NewSession {
 #[derive(Deserialize)]
 pub struct Session {
     pub session_id: String,
-    pub mode: String,
+    pub plugin: String,
     pub model_id: String,
     /// The turns as JSON text.
     turns: String,
@@ -45,7 +45,7 @@ impl Session {
 }
 
 pub async fn find(db: &Db, id: &str) -> Result<Option<Session>, Error> {
-    let query = sql("select session_id, mode, model_id, turns, total_tokens, updated_at \
+    let query = sql("select session_id, plugin, model_id, turns, total_tokens, updated_at \
                      from mcagentschat_sessions where session_id = ?");
     db.fetch_optional(query.bind(id)).await
 }
@@ -54,12 +54,12 @@ pub async fn save(db: &Db, id: &str, session: NewSession, at: Timestamp) -> Resu
     let turns = serde_json::to_string(&session.turns).map_err(|error| Error::Encode(error.into()))?;
     let row = insert("mcagentschat_sessions")
         .set("session_id", id)
-        .set("mode", session.mode)
+        .set("plugin", session.plugin)
         .set("model_id", session.model_id)
         .set("turns", turns)
         .set("total_tokens", session.total_tokens)
         .set("updated_at", at)
-        .or_update(&["session_id"], &["mode", "model_id", "turns", "total_tokens", "updated_at"]);
+        .or_update(&["session_id"], &["plugin", "model_id", "turns", "total_tokens", "updated_at"]);
     db.execute(row).await.map(drop)
 }
 

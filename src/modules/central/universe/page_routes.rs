@@ -1,7 +1,7 @@
 //! The routes of inventory pages, ender chest pages, equipment and snapshots.
 
 use axum::extract::State;
-use axum::routing::{get, put};
+use axum::routing::{delete, get, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
@@ -36,6 +36,24 @@ pub fn page_routes<F: PageFamily>(base: &str) -> Router<AppState> {
             .put(move |app: State<AppState>, path: PathNames, body: JsonBody| save_page::<F>(app, path, body, kind));
         routes.route(&format!("{account}/{name}"), list).route(&format!("{account}/{name}/{{page}}"), page)
     })
+}
+
+/// `DELETE /accounts/{accountType}/{accountUuid}`, which deletes what a plugin keeps of an account.
+pub fn delete_routes<F: PageFamily>() -> Router<AppState> {
+    Router::new().route("/accounts/{accountType}/{accountUuid}", delete(delete_account::<F>))
+}
+
+async fn delete_account<F: PageFamily>(
+    State(app): State<AppState>,
+    path: PathNames,
+    body: JsonBody,
+) -> Result<Json<Value>> {
+    let mut fields = body.fields();
+    let server_id = uuid(fields.text("server_id")).required();
+    fields.strict();
+    fields.finish()?;
+    F::TABLES.delete_account(&app.db, &path.account()?, &server_id, app.now()).await?;
+    Ok(Json(json!({ "deleted": true })))
 }
 
 async fn store<F: PageFamily>(app: &AppState, path: &PathNames) -> Result<PageStore> {

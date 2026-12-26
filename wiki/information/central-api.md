@@ -36,6 +36,8 @@ A family is the routes of one plugin or plugin group. The prefix of each is the 
 | [`/api/mcpass`](#mcpass) | `mcpass` | MCPass |
 | [`/api/mcbackpack`](#mcbackpack) | `mcbackpack` | MCBackpack |
 | [`/api/mcachievement`](#mcachievement) | `mcachievement` | MCAchievement |
+| [`/api/mcparty`](#mcparty) | `mcparty` | MCParty |
+| [`/api/mclibs`](#mclibs) | `mclibs` | MCLibs, for the settings of every plugin |
 
 ## Keys
 
@@ -178,9 +180,11 @@ Here `account_type` has up to 50 characters and `account_uuid` up to 64, in any 
 | `GET` | `/models/find` | `?platform_id&model_id` | The model |
 | `POST` | `/accounts` | `{account_type, account_uuid, platform_id, token}` | The account; a second save replaces the token |
 | `GET` | `/accounts` | `?account_type&account_uuid&platform_id` | The account |
-| `DELETE` | `/accounts` | `?account_type&account_uuid` | `204`; the keys of that account for every platform |
+| `DELETE` | `/accounts` | `?account_type&account_uuid&platform_id?` | `204`; the key of that account for the platform, or for every platform when none is named |
 | `POST` | `/sessions` | `{account_type, account_uuid, platform_id, model_id}` | `204`; the one active model of the account |
 | `GET` | `/sessions` | `?account_type&account_uuid` | The session |
+| `POST` | `/modes` | `{account_type, account_uuid, agent_mode}` with `agentic`, `filter` or `manual` | `204`; how often the account is asked before an AI tool runs |
+| `GET` | `/modes` | `?account_type&account_uuid` | `{account_type, account_uuid, agent_mode, created_at, updated_at}`; `404 mode_not_found` |
 | `POST` | `/logs` | `{account_type, account_uuid, platform_id, model_id, chat_history, token_total_usage}` | `201` and the log with its numeric `id` |
 | `GET` | `/logs` | `?account_type&account_uuid&limit` | Newest first; `limit` 1 to 500, default 20 |
 | `POST` | `/prompts` | `{account_type, account_uuid, prompt_id, prompt, tools}` | The stored prompt; an id that exists is left as it is |
@@ -209,8 +213,8 @@ of the player, or of the server for its console.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `GET` | `/sessions/{id}` | | `{session_id, mode, model_id, turns: [{role, content}], total_tokens, updated_at}`; `404 session_not_found` |
-| `PUT` | `/sessions/{id}` | `{mode, model_id?, turns?, total_tokens?}` with `mode` `CHAT` or `ASK`, `role` `user` or `assistant`, and at most 2000 turns | `204`; replaces the session |
+| `GET` | `/sessions/{id}` | | `{session_id, plugin, model_id, turns: [{role, content}], total_tokens, updated_at}`; `404 session_not_found` |
+| `PUT` | `/sessions/{id}` | `{plugin, model_id?, turns?, total_tokens?}` where `plugin` names the plugin whose tools the AI gets, `role` is `user` or `assistant`, and at most 2000 turns | `204`; replaces the session |
 | `DELETE` | `/sessions/{id}` | | `204` |
 
 ## MCPackage
@@ -269,6 +273,10 @@ Routes on both prefixes:
 | `POST` | `/accounts/{type}/{uuid}/session` | `{server_id, stale_seconds?, renew?}` (1 to 3600, default 30) | `{session}` when free, held by this server, or older than `stale_seconds`; `409 session_held` with `held_by` and `locked_at` otherwise. With `renew: true` it only refreshes an own lock, or `409 session_lost` |
 | `DELETE` | `/accounts/{type}/{uuid}/session` | `{server_id}` | `{released}`; only the holder releases |
 | `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/membership` | `PUT`: `{membership_type, expires_at?}` (ISO 8601 with an offset, `null` for never) | `{membership}` with `active`; `PUT` creates the account; `GET` is `404 membership_not_found` when none; `DELETE` answers `{cleared}` |
+| `GET` | `/account-names?account_type={type}&name={text}&limit={n}` | | `{accounts: [{account_type, account_uuid, name}]}` by name, whose name contains the text. `limit` is 1 to 100, default 100 |
+| `GET` | `/account-names/{type}/{name}` | | `{account}` with this exact name; `404 name_not_found` |
+| `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/name` | `PUT`: `{name}` | `{name}`; `PUT` creates the account and answers `409 name_taken` when another account of the type has the name; `GET` is `404 name_not_found` when none; `DELETE` answers `{cleared}` |
+| `DELETE` | `/accounts/{type}/{uuid}` | `{server_id}` | `{deleted: true}`: its pages, equipment, limits, membership, name and session are gone. The server must hold the session, or `409 session_lost`. The account itself stays, because worlds and other plugins may name it |
 | `GET` | `/worlds` | | `{worlds}` by name |
 | `GET` | `/worlds/by-name/{name}` | | `{world}`; `404 world_not_found` |
 | `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |
@@ -282,6 +290,10 @@ The `world_name` of `/worlds` is the folder of the world. It has at most 255 cha
 one name of letters, digits, `_` and `-`, with single dots between them. Under `/api/mcrealm` it may also be a path of
 such names, as `realms/season/main/farm`. In a path of `by-name`, write a slash as `%2F`. Names that differ only in case
 are the same name, for worlds, realms and universes.
+
+An account is always addressed by its type and its id. Its name only helps to find it, and is unique inside its type.
+A name has 1 to 32 characters: for a `player` the Minecraft name in lowercase, for every other type `a-z` and `0-9` with
+single hyphens between them. A player takes a name from the player who had it before.
 
 A rule is `{rule: "require", membership_type}`, or `{rule: "allow", account_type, account_uuid}`, or the same with
 `"deny"`. The check goes in this order:
@@ -317,6 +329,7 @@ MCRealm only:
 | `GET` | `/realm-types` | | `{realm_types}` |
 | `PUT` | `/realm-types/{code}` | `{display_name}` | `{realm_type}`, created or renamed |
 | `GET` | `/realms` | | `{realms}` by name, each with the code of its type as `realm_type` |
+| `GET` | `/accounts/{type}/{uuid}/realms` | | `{realm_ids}`: every realm where the account has pages or equipment |
 | `POST` | `/realms` | `{id?, realm_type, realm_name, display_name, account_type?, account_uuid?}` | `201 {realm}`; `404 realm_type_not_found`; `409 realm_name_taken` or `realm_exists` |
 | `GET` / `PATCH` | `/realms/{realm_id}` | `PATCH`: `{realm_name?, display_name?}` | `{realm}` with `status` (`open` or `closed`). A realm is never deleted |
 | `POST` | `/realms/{realm_id}/open`, `/realms/{realm_id}/close` | | `{realm}`; `404 realm_not_found`. Closing keeps every page |
@@ -435,6 +448,41 @@ Under `/api/mcachievement`, with camelCase fields.
 
 `achievementId` has 1 to 128 characters and is in the list once. `tier` is 0 or more. `unlockedAt` is in milliseconds
 since 1970, or `null` for one that is not unlocked.
+
+## MCParty
+
+Under `/api/mcparty`, with camelCase fields. Every id is a UUID.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `GET` | `/parties?player=`, `?name=` or `?search=&limit=` | | `{parties: [{id, name, leader, members: [{player, name}]}]}`, by name |
+| `POST` | `/parties` | `{id, name, leader: {player, name}}` | `done`, `name_taken` or `in_party` |
+| `PUT` | `/parties/{id}/name` | `{leader, name}` | `done`, `name_taken` or `changed` |
+| `PUT` | `/parties/{id}/members/{player}` | `{name, maxMembers}` | `done`, `in_party`, `full` or `changed` |
+| `DELETE` | `/parties/{id}/members/{player}` | | `done` or `changed`. The leader stays |
+| `PUT` | `/parties/{id}/leader` | `{leader, member}` | `done` or `changed`. Only a member becomes the leader |
+| `DELETE` | `/parties/{id}` | `{leader}` | `done` or `changed`. The name is free at once |
+| `PUT` | `/players/{player}` | `{name}` | `204`; the name of a member changed |
+| `POST` | `/returns` | `{heirs: [player]}` | `{returns: [{party, heir}]}`, disbanded parties whose items wait for these players |
+| `DELETE` | `/returns/{id}` | | `204`; the heir has every item |
+
+A change answers `{outcome}` with `200`, also when a rule refused it, and then nothing is stored. `leader` in a body is who
+the caller thinks leads the party. When that is wrong, or the party is gone, the outcome is `changed`. A party name has 1 to
+32 characters: `a-z`, `0-9` and single `-` between them. A player is in one party at a time. The items of a party are stored
+by MCMultiverse or MCRealm under the account type `party` and the id of the party.
+
+## MCLibs
+
+Under `/api/mclibs`. MCLibs keeps the settings of every plugin here, so all servers of a network share them.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `GET` | `/settings/{plugin}` | | `{settings: [{setting, value}]}`, empty for an unknown plugin |
+| `PUT` | `/settings/{plugin}` | `{setting, value}` | `204`; takes the place of the setting and of everything below its path |
+| `DELETE` | `/settings/{plugin}` | `{setting}` | `204`; also deletes everything below the path |
+
+`plugin` has 1 to 64 characters and `setting` 1 to 190, such as `queue.workers`. `value` is JSON as text. MCLibs encrypts
+tokens and passwords before it sends them, and this server cannot read them.
 
 ## Central Brain
 

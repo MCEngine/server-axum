@@ -27,6 +27,8 @@ async fn guards_every_family_and_needs_no_master_key() {
         "/api/mcpass",
         "/api/mcbackpack",
         "/api/mcachievement",
+        "/api/mcparty",
+        "/api/mclibs",
     ];
     let server = TestServer::with(&[]).await;
     for family in families {

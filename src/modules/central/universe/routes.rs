@@ -17,7 +17,7 @@ use super::chests::{self, Block};
 use super::contents::contents;
 use super::path::PathNames;
 use super::worlds::{self, NewWorld};
-use super::{membership_routes, sessions};
+use super::{membership_routes, name_routes, sessions};
 use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody};
 use crate::modules::central::access::RuleTable;
@@ -47,6 +47,7 @@ pub fn routes(is_world_name: NameRule) -> Router<AppState> {
         .route("/worlds/{worldId}/drop-on-death", put(set_drop_on_death))
         .route("/worlds/{worldId}/chests/{x}/{y}/{z}", get(read_chest).put(save_chest).delete(delete_chest))
         .merge(membership_routes::routes())
+        .merge(name_routes::routes())
         .merge(access_routes::<WorldPlace>("/worlds/{worldId}"))
 }
 

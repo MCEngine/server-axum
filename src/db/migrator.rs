@@ -50,6 +50,11 @@ migrations![
     "028-world-drop-on-death",
     "029-realm-universes",
     "030-session-reuse",
+    "031-account-names",
+    "032-chat-session-plugin",
+    "033-plugin-settings",
+    "034-agent-modes",
+    "035-central-mcparty",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.
