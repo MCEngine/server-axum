@@ -104,6 +104,11 @@ async fn changes_rules(server: &TestServer, base: &str) {
     assert_eq!(refused["reason"], "membership_required");
     assert_eq!(refused["required_membership"], json!(["premium"]));
     assert_eq!(access(server, &world, OTHER).await, json!({ "allowed": true, "via": "allowed" }));
+    let id = world.rsplit('/').next();
+    let mut placed = [premium, allow];
+    placed.iter_mut().for_each(|rule| rule["place_id"] = json!(id));
+    let all = server.get(&format!("{base}/world-access-rules")).with_master_key();
+    assert_eq!(all.expect(200).await, json!({ "access_rules": placed }));
     replace(json!([])).await;
     assert_eq!(server.get(&path).with_master_key().expect(200).await["rules"], json!([]));
 }

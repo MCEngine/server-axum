@@ -28,12 +28,18 @@ pub trait AccessPlace: Send + Sync + 'static {
     fn find(app: &AppState, path: &PathNames) -> impl Future<Output = Result<Place>> + Send;
 }
 
-/// `{base}/access/rules` and `{base}/access/{accountType}/{accountUuid}`.
-pub fn access_routes<P: AccessPlace>(base: &str) -> Router<AppState> {
+/// `{base}/access/rules` and `{base}/access/{accountType}/{accountUuid}`, and `all` for the
+/// rules of every place of the kind.
+pub fn access_routes<P: AccessPlace>(base: &str, all: &str) -> Router<AppState> {
     let rules = get(list::<P>).put(replace::<P>).post(add::<P>).delete(remove::<P>);
     Router::new()
         .route(&format!("{base}/access/rules"), rules)
         .route(&format!("{base}/access/{{accountType}}/{{accountUuid}}"), get(check::<P>))
+        .route(all, get(list_all::<P>))
+}
+
+async fn list_all<P: AccessPlace>(State(app): State<AppState>) -> Result<Json<Value>> {
+    Ok(Json(json!({ "access_rules": P::RULES.list_all(&app.db).await? })))
 }
 
 async fn list<P: AccessPlace>(State(app): State<AppState>, path: PathNames) -> Result<Json<Value>> {

@@ -337,6 +337,8 @@ every_database! {
 
         let rules = json!({ "rules": [{ "rule": "require", "membership_type": "premium" }] });
         put(&server, &format!("{realm}/access/rules"), rules).expect(200).await;
+        let placed = json!([{ "place_id": REALM_A, "rule": "require", "membership_type": "premium" }]);
+        assert_eq!(get(&server, &format!("{BASE}/realm-access-rules")).await["access_rules"], placed);
         assert_eq!(get(&server, &access).await["access"]["reason"], "membership_required");
         let membership = format!("{BASE}/accounts/player/{PLAYER}/membership");
         put(&server, &membership, json!({ "membership_type": "premium" })).expect(200).await;

@@ -45,7 +45,7 @@ pub fn routes() -> Router<AppState> {
         .route("/universe-worlds", get(list_world_places))
         .route("/worlds/{worldId}/universe", get(read_universe_of_world))
         .route("/worlds/{worldId}/realm", get(read_realm_of_world))
-        .merge(access_routes::<RealmPlace>("/realms/{realmId}"))
+        .merge(access_routes::<RealmPlace>("/realms/{realmId}", "/realm-access-rules"))
         .merge(page_routes::<RealmPages>("/realms/{realmId}"))
         .merge(delete_routes::<RealmPages>())
         .merge(parcel_routes::<RealmPages>(WorldGuard::Lease))

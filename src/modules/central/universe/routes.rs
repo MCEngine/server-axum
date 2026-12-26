@@ -54,7 +54,7 @@ pub fn routes(is_world_name: NameRule, guard: WorldGuard) -> Router<AppState> {
         )
         .merge(membership_routes::routes())
         .merge(name_routes::routes())
-        .merge(access_routes::<WorldPlace>("/worlds/{worldId}"))
+        .merge(access_routes::<WorldPlace>("/worlds/{worldId}", "/world-access-rules"))
 }
 
 struct WorldPlace;
