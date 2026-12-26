@@ -279,7 +279,7 @@ Routes on both prefixes:
 | `GET` | `/account-names?account_type={type}&name={text}&limit={n}` | | `{accounts: [{account_type, account_uuid, name}]}` by name, whose name contains the text. `limit` is 1 to 100, default 100 |
 | `GET` | `/account-names/{type}/{name}` | | `{account}` with this exact name; `404 name_not_found` |
 | `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/name` | `PUT`: `{name}` | `{name}`; `PUT` creates the account and answers `409 name_taken` when another account of the type has the name; `GET` is `404 name_not_found` when none; `DELETE` answers `{cleared}` |
-| `DELETE` | `/accounts/{type}/{uuid}` | `{server_id}` | `{deleted: true}`: its pages, equipment, limits, membership, name and session are gone. The server must hold the session, or `409 session_lost`. The account itself stays, because worlds and other plugins may name it |
+| `DELETE` | `/accounts/{type}/{uuid}` | `{server_id, heir?: {account_type, account_uuid}, sent?: [parcel]}` | `{deleted: true}`: its pages, equipment, limits, membership, name and session are gone. The server must hold the session, or `409 session_lost`. In the same transaction `sent` stores its items as [parcels](#items-on-their-way), and parcels it did not get yet go to the `heir`. The account itself stays, because worlds and other plugins may name it |
 | `GET` | `/worlds` | | `{worlds}` by name |
 | `GET` | `/worlds/by-name/{name}` | | `{world}`; `404 world_not_found` |
 | `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |

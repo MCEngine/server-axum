@@ -6,8 +6,8 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::contents::contents;
-use super::pages::{NewPage, PageKind, PageStore, PageTables, SessionClaim, Snapshot};
-use super::parcel_routes::{self, ids, parcels};
+use super::pages::{Deletion, NewPage, PageKind, PageStore, PageTables, SessionClaim, Snapshot};
+use super::parcel_routes::{self, account, ids, parcels};
 use super::path::PathNames;
 use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody, Slot};
@@ -51,10 +51,14 @@ async fn delete_account<F: PageFamily>(
     body: JsonBody,
 ) -> Result<Json<Value>> {
     let mut fields = body.fields();
-    let server_id = uuid(fields.text("server_id")).required();
+    let deletion = Deletion {
+        server_id: uuid(fields.text("server_id")).required(),
+        heir: account(fields.field("heir")),
+        sent: parcels(fields.field("sent"), F::TABLES.parcels.has_realms),
+    };
     fields.strict();
     fields.finish()?;
-    F::TABLES.delete_account(&app.db, &path.account()?, &server_id, app.now()).await?;
+    F::TABLES.delete_account(&app.db, &path.account()?, &deletion, app.now()).await?;
     Ok(Json(json!({ "deleted": true })))
 }
 

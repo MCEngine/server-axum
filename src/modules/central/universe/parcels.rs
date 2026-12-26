@@ -128,6 +128,26 @@ impl ParcelTable {
         Ok(())
     }
 
+    /// Gives the parcels of a deleted account to its heir, or finishes them.
+    pub async fn inherit(
+        &self,
+        tx: &Db,
+        account: &AccountKey,
+        heir: Option<&AccountKey>,
+        at: Timestamp,
+    ) -> Result<(), Error> {
+        let parcels = sql("account_type = ? and account_uuid = ? and finished_at is null")
+            .bind(&account.account_type)
+            .bind(&account.account_uuid);
+        let change = update(self.name, parcels);
+        tx.execute(match heir {
+            Some(heir) => change.set("account_type", &heir.account_type).set("account_uuid", &heir.account_uuid),
+            None => change.set("contents", "").set("finished_at", at),
+        })
+        .await?;
+        Ok(())
+    }
+
     /// Takes parcels for the worlds this server has, each for one server only. A parcel this
     /// server took before and does not know is answered again, because that answer was lost.
     pub async fn claim(&self, db: &Db, claim: Claim, at: Timestamp) -> Result<Vec<BlockParcel>, Error> {

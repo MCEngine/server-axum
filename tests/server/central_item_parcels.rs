@@ -151,6 +151,59 @@ every_database! {
         assert_eq!(taken, [id(1), id(2)]);
     }
 
+    async fn an_heir_gets_the_items_of_a_deleted_account(server: TestServer) {
+        let (gone, heir) = (account(MULTIVERSE, PLAYER), account(MULTIVERSE, HEIR));
+        let to = |uuid: &str| json!({ "account_type": "player", "account_uuid": uuid });
+        take(&server, MULTIVERSE, "player", PLAYER, SERVER_A).await;
+        put(&server, &format!("{gone}/snapshot"), death(&[])).expect(200).await;
+        // Items that were still on their way to the deleted account go to the heir too.
+        let earlier = json!({ "id": id(1), "contents": "b25l", "account": to(PLAYER) });
+        let body = json!({ "sent": [earlier], "session": { "server_id": SERVER_A } });
+        put(&server, &format!("{gone}/snapshot"), body).expect(200).await;
+
+        let sent = json!({ "id": id(2), "contents": "dHdv", "account": to(HEIR) });
+        let delete = |by: &str| {
+            let body = json!({ "server_id": by, "heir": to(HEIR), "sent": [sent] });
+            server.delete(&gone).with_master_key().json(body)
+        };
+        delete(SERVER_B).expect_error(409, "session_lost").await;
+        assert_eq!(ids(&get(&server, &format!("{heir}/item-parcels")).await), Vec::<String>::new());
+        assert_eq!(get(&server, &format!("{gone}/inventory/1")).await["page"]["contents"], "ZW1wdHk=");
+        delete(SERVER_A).expect(200).await;
+        server.get(&format!("{gone}/inventory/1")).with_master_key().expect(404).await;
+        let expected = json!({ "item_parcels": [{ "id": id(1), "contents": "b25l" }, { "id": id(2), "contents": "dHdv" }] });
+        assert_eq!(get(&server, &format!("{heir}/item-parcels")).await, expected);
+
+        let received = |by: &str| {
+            let body = json!({
+                "inventory": [{ "page_number": 1, "contents": "Ym90aA==" }],
+                "received": [id(1), id(2)],
+                "session": { "server_id": by },
+            });
+            put(&server, &format!("{heir}/snapshot"), body)
+        };
+        received(SERVER_A).expect_error(409, "session_lost").await;
+        assert_eq!(get(&server, &format!("{heir}/item-parcels")).await, expected);
+        take(&server, MULTIVERSE, "player", HEIR, SERVER_A).await;
+        for _ in 0..2 {
+            received(SERVER_A).expect(200).await;
+        }
+        assert_eq!(ids(&get(&server, &format!("{heir}/item-parcels")).await), Vec::<String>::new());
+    }
+
+    async fn an_account_without_an_heir_leaves_nothing_behind(server: TestServer) {
+        let gone = account(MULTIVERSE, PLAYER);
+        take(&server, MULTIVERSE, "player", PLAYER, SERVER_A).await;
+        let to = json!({ "account_type": "player", "account_uuid": PLAYER });
+        let body = json!({
+            "sent": [{ "id": id(1), "contents": "b25l", "account": to }],
+            "session": { "server_id": SERVER_A },
+        });
+        put(&server, &format!("{gone}/snapshot"), body).expect(200).await;
+        server.delete(&gone).with_master_key().json(json!({ "server_id": SERVER_A })).expect(200).await;
+        assert_eq!(ids(&get(&server, &format!("{gone}/item-parcels")).await), Vec::<String>::new());
+    }
+
     async fn items_for_an_heir_stay_in_their_realm(server: TestServer) {
         create_realm(&server, REALM, "a").await;
         create_realm(&server, OTHER_REALM, "b").await;
