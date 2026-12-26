@@ -1,6 +1,6 @@
 ---
 name: Account Names
-description: Added names, search and deletion of universe accounts, gave a chat session the plugin it is about, and stored plugin settings.
+description: Added names, search and deletion of universe accounts, gave a chat session the plugin it is about, stored plugin settings, and stored parties.
 tags:
   - agents/history
 date: 2026-12-26
@@ -18,6 +18,7 @@ related:
 - `mcagentschat_sessions` holds `plugin` in place of `mode` (migration 032). MCAgentsChat has no ask mode any more, and a chat sends only the tools of one plugin.
 - `plugin_settings` (migration 033), its routes in `src/modules/central/settings/` and the scope `mclibs`. MCLibs keeps the settings of every plugin there, and encrypts the secret ones first.
 - `mcagents_modes` (migration 034) with `GET` and `POST /api/mcagents/modes`: how often a player is asked before an AI tool runs.
+- `mcparty_parties`, `mcparty_members` and `mcparty_returns` (migration 035) in `src/modules/central/mcparty/`, with the scope `mcparty`. A change of a party writes its row first, so two changes wait for each other on every database. A refused change answers 200 with an outcome.
 
 ## Verification
 

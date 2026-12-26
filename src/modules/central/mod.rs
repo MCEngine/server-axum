@@ -17,6 +17,7 @@ mod mcagents;
 mod mcbackpack;
 mod mclog;
 mod mcmultiverse;
+mod mcparty;
 mod mcpass;
 mod mcrealm;
 mod mcstory;
@@ -49,6 +50,7 @@ pub fn routes(app: &AppState) -> Router<AppState> {
         ("/api/mcpass", CentralScope::Mcpass, mcpass::routes()),
         ("/api/mcbackpack", CentralScope::Mcbackpack, mcbackpack::routes()),
         ("/api/mcachievement", CentralScope::Mcachievement, mcachievement::routes()),
+        ("/api/mcparty", CentralScope::Mcparty, mcparty::routes()),
         ("/api/mclibs", CentralScope::Mclibs, settings::routes()),
     ];
     families.into_iter().fold(Router::new(), |routes, (prefix, scope, family)| {

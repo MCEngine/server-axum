@@ -344,6 +344,14 @@ here belong to MCMultiverse and MCRealm.
 | `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), `lock_server_id` and `locked_at` for the server that has it open, and an optional owner, who cannot be deleted while the backpack is there |
 | `mcachievement_progress` | the account, `achievement_id` | `tier`, and `unlocked_at` or null. Goes with the account |
 
+### MCParty
+
+| Table | Key | Notes |
+|---|---|---|
+| `mcparty_parties` | `party_id`, a UUID | `name`, unique. `leader`, the UUID of a member |
+| `mcparty_members` | `player`, a UUID | So a player is in one party. `player_name`, `party_id`. Goes with the party |
+| `mcparty_returns` | `party_id` | A disbanded party whose items its last leader, `heir`, did not get yet |
+
 ### Central Brain
 
 | Table | Key | Notes |
@@ -393,6 +401,7 @@ on all four.
 | `032` | The plugin of an open chat session, in place of its mode |
 | `033` | Settings of every plugin |
 | `034` | Agent mode of each player |
+| `035` | MCParty |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

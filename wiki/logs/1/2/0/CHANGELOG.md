@@ -2,8 +2,9 @@
 
 Released: 2026-12-26
 
-Names for accounts, deletion of an account that ended, and the settings of every plugin. MCLibs 0.9.0, MCMultiverse 0.12.0, MCRealm 0.12.0, MCAgents 9.0.0 and MCAgentsChat 0.14.0
-need this version when they store on the central server.
+Names for accounts, deletion of an account that ended, and the settings of every plugin. MCLibs 0.9.0,
+MCMultiverse 0.12.0, MCRealm 0.12.0, MCAgents 9.0.0, MCAgentsChat 0.14.0 and MCParty 0.1.0 need this version when they
+store on the central server.
 
 ## Added
 
@@ -12,6 +13,7 @@ need this version when they store on the central server.
   closed clan or a banned player.
 - Every plugin can keep its settings here, so all game servers share them. An issued key needs the new scope `mclibs`.
 - The agent mode a player chose in MCAgents 9.0.0 is stored.
+- The parties of MCParty 0.1.0 can be stored here. An issued key needs the new scope `mcparty`.
 - MCRealm can ask in which realms an account has items.
 
 ## Changed

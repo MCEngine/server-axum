@@ -21,6 +21,7 @@ mod worlds;
 
 pub use access_routes::{AccessPlace, Place, access_routes};
 pub use accounts::ensure_account;
+pub use names::{MAX_NAME, is_name};
 pub use page_routes::{PageFamily, delete_routes, page_routes};
 pub use pages::PageTables;
 pub use path::PathNames;

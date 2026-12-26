@@ -54,6 +54,7 @@ migrations![
     "032-chat-session-plugin",
     "033-plugin-settings",
     "034-agent-modes",
+    "035-central-mcparty",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.
