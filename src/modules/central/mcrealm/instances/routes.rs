@@ -28,7 +28,7 @@ pub fn routes() -> Router<AppState> {
         .route("/instances", get(list))
         .route("/instances/{serverId}", put(register).delete(deregister))
         .route("/instances/{serverId}/heartbeat", post(beat))
-        .route("/worlds/{worldId}/lease", post(acquire_lease).delete(release_lease))
+        .route("/worlds/{worldId}/lease", post(acquire_lease).put(renew_lease).delete(release_lease))
         .route("/worlds/{worldId}/placement", get(place))
         .route("/transfers", post(issue_ticket))
         .route("/transfers/consume", post(consume_ticket))
@@ -74,16 +74,29 @@ async fn deregister(State(app): State<AppState>, path: PathNames) -> Result<Json
 }
 
 async fn acquire_lease(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let (server_id, ttl_seconds) = lease_request(&body)?;
+    let now = app.now();
+    let expires_at = now.plus_seconds(ttl_seconds);
+    leases::acquire(&app.db, &path.uuid("worldId")?, &server_id, expires_at, now).await?;
+    Ok(Json(json!({ "lease": { "server_id": server_id, "expires_at": expires_at } })))
+}
+
+async fn renew_lease(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+    let (server_id, ttl_seconds) = lease_request(&body)?;
+    let expires_at = app.now().plus_seconds(ttl_seconds);
+    if !leases::renew(&app.db, &path.uuid("worldId")?, &server_id, expires_at).await? {
+        return Err(Error::conflict("lease_not_held", "This instance no longer holds the lease of this world."));
+    }
+    Ok(Json(json!({ "lease": { "server_id": server_id, "expires_at": expires_at } })))
+}
+
+fn lease_request(body: &JsonBody) -> Result<(String, i64)> {
     let mut fields = body.fields();
     let server_id = uuid(fields.text("server_id")).required();
     let ttl_seconds = fields.int("ttl_seconds").min(5).max(600).default(30);
     fields.strict();
     fields.finish()?;
-
-    let now = app.now();
-    let expires_at = now.plus_seconds(ttl_seconds);
-    leases::acquire(&app.db, &path.uuid("worldId")?, &server_id, expires_at, now).await?;
-    Ok(Json(json!({ "lease": { "server_id": server_id, "expires_at": expires_at } })))
+    Ok((server_id, ttl_seconds))
 }
 
 async fn release_lease(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {

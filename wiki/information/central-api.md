@@ -366,13 +366,15 @@ time. A player whose world is loaded elsewhere is sent there with a ticket that 
 | `POST` | `/instances/{server_id}/heartbeat` | | `{heartbeat_at}`; `404 instance_not_found` |
 | `DELETE` | `/instances/{server_id}` | | `{deregistered}`; releases its leases and tickets |
 | `POST` | `/worlds/{world_id}/lease` | `{server_id, ttl_seconds?}` (5 to 600, default 30) | `{lease}`, taken or renewed; `409 lease_held` with `holder` (`server_id`, `host`, `port`), `409 instance_full`, `404 instance_not_found` or `world_not_found` |
+| `PUT` | `/worlds/{world_id}/lease` | `{server_id, ttl_seconds?}` (5 to 600, default 30) | `{lease}`, renewed, also when it expired; `409 lease_not_held` when another instance had the world since, or the lease was released |
 | `DELETE` | `/worlds/{world_id}/lease` | `{server_id}` | `{released}`; only the holder releases |
 | `GET` | `/worlds/{world_id}/placement` | | `{placement}`: `{state: "loaded", server_id, host, port, expires_at}`, or `{state: "unloaded", suggested}` with the alive instance with room and the fewest worlds, or null |
 | `POST` | `/transfers` | `{account_type, account_uuid, world_id, target_server_id}` | `201 {transfer: {ticket, expires_at}}`, valid 30 seconds |
 | `POST` | `/transfers/consume` | `{ticket, server_id}` | `{transfer: {account_type, account_uuid, world_id}}` once, on the target instance; `404 ticket_invalid` otherwise |
 
 A lease passes to another instance only when it ended or its holder sent no heartbeat for 30 seconds. So an instance
-renews its leases with each heartbeat.
+renews its leases with each heartbeat, with `PUT`. After `409 lease_not_held` its copy of the world may be old, so it
+must not store it.
 
 ### World Bundles
 
