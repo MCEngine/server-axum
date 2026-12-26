@@ -6,7 +6,8 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::contents::contents;
-use super::pages::{NewPage, PageKind, PageStore, PageTables, SessionClaim, Snapshot};
+use super::pages::{Deletion, NewPage, PageKind, PageStore, PageTables, SessionClaim, Snapshot};
+use super::parcel_routes::{self, account, ids, parcels};
 use super::path::PathNames;
 use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody, Slot};
@@ -29,7 +30,8 @@ pub fn page_routes<F: PageFamily>(base: &str) -> Router<AppState> {
     let kinds = [("inventory", PageKind::Inventory), ("enderchest", PageKind::Enderchest)];
     let routes = Router::new()
         .route(&format!("{account}/equipment"), get(read_equipment::<F>).put(save_equipment::<F>))
-        .route(&format!("{account}/snapshot"), put(save_snapshot::<F>));
+        .route(&format!("{account}/snapshot"), put(save_snapshot::<F>))
+        .route(&format!("{account}/item-parcels"), get(parcel_routes::list::<F>));
     kinds.into_iter().fold(routes, |routes, (name, kind)| {
         let list = get(move |app: State<AppState>, path: PathNames| list::<F>(app, path, kind));
         let page = get(move |app: State<AppState>, path: PathNames| read_page::<F>(app, path, kind))
@@ -49,10 +51,14 @@ async fn delete_account<F: PageFamily>(
     body: JsonBody,
 ) -> Result<Json<Value>> {
     let mut fields = body.fields();
-    let server_id = uuid(fields.text("server_id")).required();
+    let deletion = Deletion {
+        server_id: uuid(fields.text("server_id")).required(),
+        heir: account(fields.field("heir")),
+        sent: parcels(fields.field("sent"), F::TABLES.parcels.has_realms),
+    };
     fields.strict();
     fields.finish()?;
-    F::TABLES.delete_account(&app.db, &path.account()?, &server_id, app.now()).await?;
+    F::TABLES.delete_account(&app.db, &path.account()?, &deletion, app.now()).await?;
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -119,7 +125,7 @@ async fn save_snapshot<F: PageFamily>(
     body: JsonBody,
 ) -> Result<Json<Value>> {
     let store = store::<F>(&app, &path).await?;
-    let (snapshot, session) = read_snapshot(&body)?;
+    let (snapshot, session) = read_snapshot(&body, F::TABLES.parcels.has_realms)?;
     store.save(&app.db, &path.account()?, &snapshot, &session, app.now()).await?;
     Ok(Json(json!({ "saved": true })))
 }
@@ -132,12 +138,14 @@ fn read_contents(body: &JsonBody) -> Result<(String, SessionClaim)> {
     Ok(read)
 }
 
-fn read_snapshot(body: &JsonBody) -> Result<(Snapshot, SessionClaim)> {
+fn read_snapshot(body: &JsonBody, has_realms: bool) -> Result<(Snapshot, SessionClaim)> {
     let mut fields = body.fields();
     let snapshot = Snapshot {
         inventory: pages(fields.field("inventory")),
         equipment: contents(fields.text("equipment")).nullish(),
         enderchest: pages(fields.field("enderchest")),
+        sent: parcels(fields.field("sent"), has_realms),
+        received: ids(fields.field("received")),
     };
     let session = session(&mut fields);
     fields.strict();

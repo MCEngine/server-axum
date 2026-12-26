@@ -5,7 +5,9 @@
 
 use axum::Router;
 
-use super::universe::{self, PageFamily, PageTables, PathNames, WorldGuard, delete_routes, page_routes};
+use super::universe::{
+    self, PageFamily, PageTables, ParcelTable, PathNames, WorldGuard, delete_routes, page_routes, parcel_routes,
+};
 use crate::error::Result;
 use crate::state::AppState;
 
@@ -13,6 +15,7 @@ pub fn routes() -> Router<AppState> {
     universe::routes(universe::is_folder_name, WorldGuard::Session)
         .merge(page_routes::<Multiverse>(""))
         .merge(delete_routes::<Multiverse>())
+        .merge(parcel_routes::<Multiverse>(WorldGuard::Session))
 }
 
 struct Multiverse;
@@ -24,6 +27,7 @@ impl PageFamily for Multiverse {
         page_key: &["account_type", "account_uuid", "page_number"],
         equipment: "mcmultiverse_account_equipment",
         equipment_key: &["account_type", "account_uuid"],
+        parcels: ParcelTable { name: "mcmultiverse_item_parcels", has_realms: false },
     };
 
     async fn realm(_: &AppState, _: &PathNames) -> Result<Option<String>> {

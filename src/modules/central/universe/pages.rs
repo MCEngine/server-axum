@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::accounts::ensure_account;
+use super::parcels::{NewParcel, ParcelTable};
 use super::sessions;
 use crate::db::{Db, Error, Insert, Sql, insert, sql};
 use crate::error::Error as ApiError;
@@ -16,23 +17,25 @@ pub struct PageTables {
     pub page_key: &'static [&'static str],
     pub equipment: &'static str,
     pub equipment_key: &'static [&'static str],
+    pub parcels: ParcelTable,
 }
 
 impl PageTables {
     /// Deletes the pages, equipment, page limits, membership and name of an account, for
     /// MCRealm in every realm, and ends the session of the server that asks. The row of the
     /// account stays, because other tables point at it. Answers 409 to a server that does
-    /// not hold the session.
+    /// not hold the session. The parcels in the request are sent in the same transaction, and
+    /// parcels the account did not get yet go to its heir.
     pub async fn delete_account(
         &self,
         db: &Db,
         key: &AccountKey,
-        server_id: &str,
+        deletion: &Deletion,
         at: Timestamp,
     ) -> Result<(), ApiError> {
         let tx = db.begin().await?;
         ensure_account(&tx, key, at).await?;
-        if !sessions::release(&tx, key, server_id).await? {
+        if !sessions::release(&tx, key, &deletion.server_id).await? {
             return Err(sessions::session_lost());
         }
         let shared = ["universe_account_property", "universe_account_membership", "universe_account_names"];
@@ -40,8 +43,17 @@ impl PageTables {
             let rows = sql(format!("delete from {table} where account_type = ? and account_uuid = ?"));
             tx.execute(rows.bind(&key.account_type).bind(&key.account_uuid)).await?;
         }
+        self.parcels.inherit(&tx, key, deletion.heir.as_ref(), at).await?;
+        self.parcels.send(&tx, &deletion.sent, &deletion.server_id, at).await?;
         Ok(tx.commit().await?)
     }
+}
+
+/// What a server deletes an account with.
+pub struct Deletion {
+    pub server_id: String,
+    pub heir: Option<AccountKey>,
+    pub sent: Vec<NewParcel>,
 }
 
 #[derive(Clone, Copy)]
@@ -75,6 +87,10 @@ pub struct Snapshot {
     pub inventory: Vec<NewPage>,
     pub equipment: Option<String>,
     pub enderchest: Vec<NewPage>,
+    /// Items that leave the account with this save.
+    pub sent: Vec<NewParcel>,
+    /// The parcels whose items are in the pages of this save.
+    pub received: Vec<String>,
 }
 
 /// Who saves: only the server that holds the session lock of the account may.
@@ -136,6 +152,8 @@ impl PageStore {
             let row = self.row(self.tables.equipment, key, contents, at);
             tx.execute(row.or_update(self.tables.equipment_key, &["contents", "updated_at"])).await?;
         }
+        self.tables.parcels.receive(&tx, key, &snapshot.received, at).await?;
+        self.tables.parcels.send(&tx, &snapshot.sent, &session.server_id, at).await?;
         Ok(tx.commit().await?)
     }
 
