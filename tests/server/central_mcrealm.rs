@@ -419,6 +419,25 @@ every_database! {
         assert_eq!(placement(&server, WORLD).await["server_id"], B);
     }
 
+    async fn renews_a_lease_only_while_no_other_instance_had_the_world(server: TestServer) {
+        create_network(&server).await;
+        let renew = |by: &str| {
+            put(&server, &format!("{BASE}/worlds/{WORLD}/lease"), json!({ "server_id": by, "ttl_seconds": 30 }))
+        };
+        renew(A).expect_error(409, "lease_not_held").await;
+        lease(&server, WORLD, A).expect(200).await;
+        renew(B).expect_error(409, "lease_not_held").await;
+        // It expired, but nobody took the world.
+        server.clock.set(server.state.now().plus_seconds(31));
+        let renewed = renew(A).expect(200).await;
+        assert_eq!(renewed["lease"], json!({ "server_id": A, "expires_at": "2026-01-01T00:01:01.000Z" }));
+        server.clock.set(server.state.now().plus_seconds(31));
+        server.post(&format!("{BASE}/instances/{B}/heartbeat")).with_master_key().expect(200).await;
+        lease(&server, WORLD, B).expect(200).await;
+        assert_eq!(release(&server, WORLD, B).await, true);
+        renew(A).expect_error(409, "lease_not_held").await;
+    }
+
     async fn only_the_instance_that_has_a_world_loaded_writes_its_chests(server: TestServer) {
         create_network(&server).await;
         let chest = format!("{BASE}/worlds/{WORLD}/chests/1/2/3");

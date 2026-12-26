@@ -80,6 +80,15 @@ pub async fn acquire(db: &Db, world_id: &str, server_id: &str, expires_at: Times
     Ok(tx.commit().await?)
 }
 
+/// Prolongs the lease of this instance until `expires_at`, also one that expired, as long as
+/// its row still names the instance: then no other instance had the world since. Answers
+/// false when it does not, so what the instance has of the world may be old.
+pub async fn renew(db: &Db, world_id: &str, server_id: &str, expires_at: Timestamp) -> Result<bool, db::Error> {
+    let own = sql("world_id = ? and server_id = ?").bind(world_id).bind(server_id);
+    let renew = update("mcrealm_world_leases", own).set("expires_at", expires_at);
+    Ok(db.execute(renew).await? > 0)
+}
+
 async fn find(db: &Db, world_id: &str) -> Result<Option<Lease>, db::Error> {
     let lease = "select l.world_id, l.server_id, l.expires_at, i.host, i.port, i.heartbeat_at \
         from mcrealm_world_leases l left join mcrealm_instances i on i.server_id = l.server_id where l.world_id = ?";
