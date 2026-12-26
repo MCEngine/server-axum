@@ -1,5 +1,5 @@
-//! What MCAgents stores: AI platforms and their models, the key and the selected model of
-//! each account, the log, and saved prompts.
+//! What MCAgents stores: AI platforms and their models, the key, the selected model and
+//! the mode of each account, the log, and saved prompts.
 //!
 //! The client reads a 404 as "none" and any other failure as one, so a lookup that finds
 //! nothing is always a 404.

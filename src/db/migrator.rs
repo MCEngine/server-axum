@@ -53,6 +53,7 @@ migrations![
     "031-account-names",
     "032-chat-session-plugin",
     "033-plugin-settings",
+    "034-agent-modes",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

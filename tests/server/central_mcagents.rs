@@ -111,6 +111,16 @@ every_database! {
         })));
     }
 
+    async fn keeps_one_mode_per_account(server: TestServer) {
+        let path = format!("modes?{OWNER}");
+        missing(&server, &path, "mode_not_found").await;
+        for mode in ["manual", "agentic"] {
+            post(&server, "modes", of_player(json!({ "agent_mode": mode })), 204).await;
+        }
+        assert_eq!(get(&server, &path).await["agent_mode"], "agentic");
+        post(&server, "modes", of_player(json!({ "agent_mode": "root" })), 400).await;
+    }
+
     async fn numbers_logs_and_lists_the_newest_first(server: TestServer) {
         // The longest type a plugin may use, and a history a MySQL `text` cannot hold.
         let (clan, history) = ("c".repeat(50), "h".repeat(70_000));

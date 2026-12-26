@@ -392,6 +392,7 @@ on all four.
 | `031` | Names of accounts of MCMultiverse and MCRealm |
 | `032` | The plugin of an open chat session, in place of its mode |
 | `033` | Settings of every plugin |
+| `034` | Agent mode of each player |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

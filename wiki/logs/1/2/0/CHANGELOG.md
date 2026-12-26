@@ -2,7 +2,7 @@
 
 Released: 2026-12-26
 
-Names for accounts, deletion of an account that ended, and the settings of every plugin. MCLibs 0.9.0, MCMultiverse 0.12.0, MCRealm 0.12.0 and MCAgentsChat 0.14.0
+Names for accounts, deletion of an account that ended, and the settings of every plugin. MCLibs 0.9.0, MCMultiverse 0.12.0, MCRealm 0.12.0, MCAgents 9.0.0 and MCAgentsChat 0.14.0
 need this version when they store on the central server.
 
 ## Added
@@ -11,6 +11,7 @@ need this version when they store on the central server.
 - An account can be deleted with its pages, equipment, limits, membership and name. It is made for a disbanded party, a
   closed clan or a banned player.
 - Every plugin can keep its settings here, so all game servers share them. An issued key needs the new scope `mclibs`.
+- The agent mode a player chose in MCAgents 9.0.0 is stored.
 - MCRealm can ask in which realms an account has items.
 
 ## Changed

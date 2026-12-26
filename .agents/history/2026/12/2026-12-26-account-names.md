@@ -16,8 +16,8 @@ related:
 - `DELETE /accounts/{type}/{uuid}` removes the pages, limits, membership, name and session of an account that ended, such as a disbanded party. It needs the session, like every write, and keeps the row in `universe_accounts`, which other plugins refer to.
 - `GET /api/mcrealm/accounts/{type}/{uuid}/realms` tells MCRealm which realms still hold items before it deletes an account.
 - `mcagentschat_sessions` holds `plugin` in place of `mode` (migration 032). MCAgentsChat has no ask mode any more, and a chat sends only the tools of one plugin.
-
 - `plugin_settings` (migration 033), its routes in `src/modules/central/settings/` and the scope `mclibs`. MCLibs keeps the settings of every plugin there, and encrypts the secret ones first.
+- `mcagents_modes` (migration 034) with `GET` and `POST /api/mcagents/modes`: how often a player is asked before an AI tool runs.
 
 ## Verification
 
