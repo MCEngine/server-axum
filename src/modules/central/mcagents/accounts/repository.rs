@@ -1,4 +1,4 @@
-//! Every statement about keys, selected models and modes.
+//! Every statement about keys, selected models, modes and limits.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,13 @@ pub struct Mode {
     agent_mode: String,
     created_at: Timestamp,
     updated_at: Timestamp,
+}
+
+/// How much an account allows its own AI agents, such as how many work at once.
+#[derive(Deserialize, Serialize)]
+pub struct Limit {
+    limit_name: String,
+    amount: i64,
 }
 
 pub async fn save_account(db: &Db, owner: &Owner, platform_id: i64, token: &str, at: Timestamp) -> Result<(), Error> {
@@ -107,4 +114,22 @@ pub async fn mode(db: &Db, owner: &Owner) -> Result<Option<Mode>, Error> {
     let query = sql("select account_type, account_uuid, agent_mode, created_at, updated_at \
                      from mcagents_modes where account_type = ? and account_uuid = ?");
     db.fetch_optional(query.bind(&owner.account_type).bind(&owner.account_uuid)).await
+}
+
+pub async fn save_limit(db: &Db, owner: &Owner, limit_name: &str, amount: i64, at: Timestamp) -> Result<(), Error> {
+    let row = insert("mcagents_limits")
+        .set("account_type", &owner.account_type)
+        .set("account_uuid", &owner.account_uuid)
+        .set("limit_name", limit_name)
+        .set("amount", amount)
+        .set("created_at", at)
+        .set("updated_at", at)
+        .or_update(&["account_type", "account_uuid", "limit_name"], &["amount", "updated_at"]);
+    db.execute(row).await.map(drop)
+}
+
+pub async fn limits(db: &Db, owner: &Owner) -> Result<Vec<Limit>, Error> {
+    let query = sql("select limit_name, amount from mcagents_limits \
+                     where account_type = ? and account_uuid = ? order by limit_name");
+    db.fetch_all(query.bind(&owner.account_type).bind(&owner.account_uuid)).await
 }

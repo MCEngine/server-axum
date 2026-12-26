@@ -276,6 +276,8 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcagents_models` | (`platform_id`, `model_id`) | Goes with the platform |
 | `mcagents_accounts` | (`account_type`, `account_uuid`, `platform_id`) | Goes with the platform. `token` was encrypted by the plugin |
 | `mcagents_sessions` | (`account_type`, `account_uuid`) | The selected model |
+| `mcagents_modes` | (`account_type`, `account_uuid`) | How often the account is asked before a tool runs |
+| `mcagents_limits` | (`account_type`, `account_uuid`, `limit_name`) | How many slave agents and rounds it allows |
 | `mcagents_logs` | counted `id` | Conversations |
 | `mcagents_prompts` | (`account_type`, `account_uuid`, `prompt_id`) | Saved prompts and the tools they may use |
 

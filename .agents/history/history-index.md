@@ -10,6 +10,7 @@ updated: 2026-12-26
 
 ## 2026
 
+- 2026-12-26: [[2026-12-26-agent-limits|Agent Limits]]
 - 2026-12-26: [[2026-12-26-account-names|Account Names]]
 - 2026-12-25: [[2026-12-25-realm-universes|Realm Universes]]
 - 2026-12-25: [[2026-12-25-security-audit|Security Audit]]
