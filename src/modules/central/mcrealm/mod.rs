@@ -14,7 +14,7 @@ use axum::Router;
 
 pub use instances::leases;
 
-use super::universe;
+use super::universe::{self, WorldGuard};
 use crate::state::AppState;
 
 /// A name of `/api/mcrealm` is a path of folders, such as `realms/season/main/farm`.
@@ -23,5 +23,8 @@ fn is_world_folder(name: &str) -> bool {
 }
 
 pub fn routes() -> Router<AppState> {
-    universe::routes(is_world_folder).merge(routes::routes()).merge(instances::routes()).merge(bundles::routes())
+    universe::routes(is_world_folder, WorldGuard::Lease)
+        .merge(routes::routes())
+        .merge(instances::routes())
+        .merge(bundles::routes())
 }

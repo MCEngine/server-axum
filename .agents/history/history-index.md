@@ -10,6 +10,7 @@ updated: 2026-12-26
 
 ## 2026
 
+- 2026-12-26: [[2026-12-26-data-integrity|Data Integrity]]
 - 2026-12-26: [[2026-12-26-lease-renewal|Lease Renewal]]
 - 2026-12-26: [[2026-12-26-agent-limits|Agent Limits]]
 - 2026-12-26: [[2026-12-26-account-names|Account Names]]

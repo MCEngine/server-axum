@@ -29,6 +29,15 @@ async fn take_session(server: &TestServer, id: &str) -> Value {
     server.post(&path).with_master_key().json(json!({ "server_id": id })).expect(200).await
 }
 
+fn world_session() -> String {
+    format!("{BASE}/accounts/world/{WORLD}/session")
+}
+
+/// Gives a server the world, with its chests, when it is free or its lock is 30 seconds old.
+async fn take_world(server: &TestServer, id: &str) {
+    server.post(&world_session()).with_master_key().json(json!({ "server_id": id })).expect(200).await;
+}
+
 /// What a page write of `SERVER_A` sends.
 fn page(contents: &str) -> Value {
     json!({ "contents": contents, "session": { "server_id": SERVER_A } })
@@ -198,12 +207,12 @@ every_database! {
         assert_eq!(get(&server, &format!("{BASE}/worlds/by-name/farm")).await, world);
 
         let chest = |x: i64| format!("{BASE}/worlds/{WORLD}/chests/{x}/64/-5");
-        put(&server, &chest(10), json!({ "contents": "bGVmdA==" })).await;
-        put(&server, &chest(11), json!({ "contents": "cmlnaHQ=" })).await;
-        let delete = |body| server.delete(&chest(10)).with_master_key().json(body).expect(200);
-        assert_eq!(delete(json!({ "server_id": SERVER_A })).await, json!({ "deleted": true }));
-        assert_eq!(delete(json!({})).await, json!({ "deleted": false }));
-        server.delete(&chest(10)).with_master_key().expect(200).await;
+        take_world(&server, SERVER_A).await;
+        put(&server, &chest(10), json!({ "contents": "bGVmdA==", "server_id": SERVER_A })).await;
+        put(&server, &chest(11), json!({ "contents": "cmlnaHQ=", "server_id": SERVER_A })).await;
+        let delete = || server.delete(&chest(10)).with_master_key().json(json!({ "server_id": SERVER_A })).expect(200);
+        assert_eq!(delete().await, json!({ "deleted": true }));
+        assert_eq!(delete().await, json!({ "deleted": false }));
         server.get(&chest(10)).with_master_key().expect_error(404, "chest_not_found").await;
         assert_eq!(get(&server, &chest(11)).await["chest"]["contents"], "cmlnaHQ=");
 
@@ -211,6 +220,57 @@ every_database! {
         let closed = server.post(&format!("{BASE}/worlds/{WORLD}/close")).with_master_key().expect(200).await;
         assert_eq!(closed["world"]["status"], "closed");
         assert_eq!(get(&server, &chest(11)).await["chest"]["contents"], "cmlnaHQ=");
+    }
+
+    async fn only_the_server_that_holds_a_world_writes_its_chests(server: TestServer) {
+        put(&server, &format!("{BASE}/worlds/{WORLD}"), json!({ "world_name": "farm" })).await;
+        let chest = format!("{BASE}/worlds/{WORLD}/chests/1/2/3");
+        let save = |by: Value, contents: &str| {
+            server.put(&chest).with_master_key().json(json!({ "contents": contents, "server_id": by }))
+        };
+        let delete = |body: Value| server.delete(&chest).with_master_key().json(body);
+        for by in [json!(SERVER_A), Value::Null] {
+            save(by, "eA==").expect_error(409, "session_lost").await;
+        }
+        take_world(&server, SERVER_A).await;
+        save(json!(SERVER_A), "b2xk").expect(200).await;
+
+        // A lost the database, B takes the world and changes the chest.
+        server.clock.set(server.state.now().plus_seconds(31));
+        take_world(&server, SERVER_B).await;
+        save(json!(SERVER_B), "bmV3").expect(200).await;
+        let release = server.delete(&world_session()).with_master_key().json(json!({ "server_id": SERVER_B }));
+        release.expect(200).await;
+
+        // A is back. B is gone, and still what A has is old.
+        save(json!(SERVER_A), "b2xk").expect_error(409, "session_lost").await;
+        delete(json!({ "server_id": SERVER_A })).expect_error(409, "session_lost").await;
+        delete(json!({})).expect_error(409, "session_lost").await;
+        assert_eq!(get(&server, &chest).await["chest"]["contents"], "bmV3");
+    }
+
+    async fn a_world_that_changes_hands_keeps_the_chest_of_its_new_server(server: TestServer) {
+        put(&server, &format!("{BASE}/worlds/{WORLD}"), json!({ "world_name": "farm" })).await;
+        take_world(&server, SERVER_A).await;
+        server.clock.set(server.state.now().plus_seconds(31));
+        let chest = format!("{BASE}/worlds/{WORLD}/chests/1/2/3");
+        let save = |by: &str, contents: &str| {
+            server.put(&chest).with_master_key().json(json!({ "contents": contents, "server_id": by }))
+        };
+        // A write of the old server that comes first proves that nobody had the world, and refreshes its lock.
+        let new_server = async {
+            let take = server.post(&world_session()).with_master_key().json(json!({ "server_id": SERVER_B })).send();
+            let is_taken = take.await.status == 200;
+            if is_taken {
+                save(SERVER_B, "bmV3").expect(200).await;
+            }
+            is_taken
+        };
+        let old_server = join_all((0..RACERS).map(|_| save(SERVER_A, "b2xk").send()));
+        let (is_taken, answers) = tokio::join!(new_server, old_server);
+        assert!(answers.iter().all(|answer| [200, 409].contains(&answer.status.as_u16())));
+        let expected = if is_taken { "bmV3" } else { "b2xk" };
+        assert_eq!(get(&server, &chest).await["chest"]["contents"], expected);
     }
 
     async fn keeps_whether_a_world_drops_items_on_death(server: TestServer) {

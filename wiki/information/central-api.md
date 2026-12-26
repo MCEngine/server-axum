@@ -287,12 +287,18 @@ Routes on both prefixes:
 | `PUT` | `/worlds/{world_id}/drop-on-death` | `{drop_on_death}`, `true` or `false` | `{world}`; `404 world_not_found`. A new world has `false`, and a `PUT` of the world keeps what is set |
 | `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
-| `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. `409 world_leased_elsewhere` when another [instance](#instances) has the world loaded |
+| `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. Only the server that has the world writes, see below |
 
 The `world_name` of `/worlds` is the folder of the world. It has at most 255 characters. Under `/api/mcmultiverse` it is
 one name of letters, digits, `_` and `-`, with single dots between them. Under `/api/mcrealm` it may also be a path of
 such names, as `realms/season/main/farm`. In a path of `by-name`, write a slash as `%2F`. Names that differ only in case
 are the same name, for worlds, realms and universes.
+
+Only the server that has a world writes its chests. The lock is checked and held in the transaction of the write, so a
+server that lost the world and comes back cannot write what it still had. Under `/api/mcmultiverse` `server_id` must
+hold the session of the account with the type `world` and the id of the world, or the answer is `409 session_lost`.
+Under `/api/mcrealm` it must be named by the lease of the world, or the answer is `409 world_leased_elsewhere`. There a
+server without [instances](#instances) leaves `server_id` out, and writes while no instance has the world.
 
 An account is always addressed by its type and its id. Its name only helps to find it, and is unique inside its type.
 A name has 1 to 32 characters: for a `player` the Minecraft name in lowercase, for every other type `a-z` and `0-9` with

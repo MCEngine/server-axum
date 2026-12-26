@@ -443,7 +443,8 @@ every_database! {
         let chest = format!("{BASE}/worlds/{WORLD}/chests/1/2/3");
         let save = |by: Value| put(&server, &chest, json!({ "contents": "eA==", "server_id": by }));
         let delete = |by: &str| server.delete(&chest).with_master_key().json(json!({ "server_id": by }));
-        save(json!(B)).expect(200).await; // Nobody has it loaded.
+        save(Value::Null).expect(200).await; // Nobody has it loaded.
+        save(json!(B)).expect_error(409, "world_leased_elsewhere").await;
         lease(&server, WORLD, A).expect(200).await;
         for by in [json!(B), Value::Null] {
             save(by).expect_error(409, "world_leased_elsewhere").await;
@@ -453,7 +454,14 @@ every_database! {
         assert_eq!(delete(A).expect(200).await, json!({ "deleted": true }));
         // A stopped without giving the world back.
         server.clock.set(server.state.now().plus_seconds(31));
+        save(json!(A)).expect(200).await;
+        server.post(&format!("{BASE}/instances/{B}/heartbeat")).with_master_key().expect(200).await;
+        lease(&server, WORLD, B).expect(200).await;
         save(json!(B)).expect(200).await;
+        // B gave it back. What A has of the world is older.
+        assert_eq!(release(&server, WORLD, B).await, true);
+        save(json!(A)).expect_error(409, "world_leased_elsewhere").await;
+        delete(A).expect_error(409, "world_leased_elsewhere").await;
     }
 
     async fn refuses_a_lease_past_max_worlds_or_for_something_unknown(server: TestServer) {
