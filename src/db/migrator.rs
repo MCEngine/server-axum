@@ -57,6 +57,7 @@ migrations![
     "035-central-mcparty",
     "036-agent-limits",
     "037-central-item-parcels",
+    "038-central-activity",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

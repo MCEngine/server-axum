@@ -425,6 +425,44 @@ and the next one downloads it before it loads the world.
 `x-mcc-content-sha256` is the SHA-256 of the zip in lower case hex, or the answer is `400 content_sha256_required`. A
 signed upload uses it as its body hash. The server never unpacks a bundle.
 
+### Events, Visits and Metrics
+
+Under `/api/mcmultiverse/activity` and `/api/mcrealm/activity`. The plugins write here what happens on their servers and
+calculate their reports from it. Times are milliseconds since 1970. An event, a stay and a sample have a UUID that the
+plugin makes, so a batch that is sent again changes nothing. Under `/api/mcmultiverse` a row with a realm or a universe
+is refused, because MCMultiverse has none.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/record` | `{server_id, events?, stays?, samples?}`, at most 1000 rows of each | `{recorded}`. All or nothing. `403 server_not_yours` |
+| `POST` | `/session` | `{player_id, server_id, gap_millis}`, at most an hour | `{session_id}`: the session a player who joins goes on with, or `null` for a new one. The clock of this server decides |
+| `POST` | `/recover` | `{server_id, instance_id, stale_millis}`, at least 60000 | `{closed}`: stays of an earlier run of this server, and stays nobody reported for that long, end when they were last seen, marked as estimated |
+| `POST` | `/events` | `{audit, from, to, event_type?, player_id?, server_id?, realm_id?, universe_id?, world_id?, before?, limit}`, at most 500 | `{events}`, newest first |
+| `POST` | `/stays` | `{from, to, player_id?, scope?, after?, limit}`, at most 5000 | `{stays}` that overlap the range, by the time they began |
+| `POST` | `/samples` | `{from, to, server_id?, after?, limit}`, at most 5000 | `{samples}`, oldest first |
+| `POST` | `/new-players` | `{from, to}` | `{scopes: [{scope_kind, scope_id, players}]}`: who was there for the first time |
+| `POST` | `/cohort` | `{from, to, after?, limit}` | `{players}` who were on the network for the first time |
+| `POST` | `/first-seen` | `{player_id}` | `{first_seen}` or `null` |
+| `PUT` | `/periods` | `{periods: [{kind, zone, scope_kind, scope_id?, from, to, calculated_at, report}]}` | `{saved}`; replaces the report of the same period |
+| `POST` | `/periods` | `{kind, zone, scope?, from, to, limit}` | `{reports}` of the periods that begin in the range |
+| `POST` | `/work/claim` | `{holder, lease_millis}` | `{work: {now, done_at, earliest_changed}}`, or `null` while another server calculates |
+| `POST` | `/work/finish` | `{holder, done_at}` | `{finished}` |
+| `POST` | `/prune` | `{data, before, limit}`, `data` is `events`, `audit`, `stays`, `samples` or `periods` | `{deleted}`, at most `limit` |
+| `GET` | `/health` | | `{parcels, oldest_parcel_millis, stays_since}` |
+
+- An event is `{id, event_type, event_version, category, severity, source, occurred_at, network_id, plugin_version,
+  instance_id, realm_id?, universe_id?, world_id?, player_id?, session_id?, correlation_id?, attributes?, schema_version}`.
+  `category` is `activity`, `operation`, `integrity` or `audit`. `attributes` holds at most 32 texts of 500 characters.
+- A stay is one player in one world: `{id, session_id, player_id, instance_id, realm_id?, universe_id?, world_id?,
+  entered_at, seen_at, is_open, end_reason?, is_estimated}`. It is sent again while it goes on. An older state never
+  replaces a newer one. No stay is longer than a day, the plugin starts a new one then.
+- A sample is `{id, instance_id, world_id?, taken_at, metrics}`, where `metrics` holds at most 32 numbers.
+- A `scope` is `{kind, id}` with the kind `network` (without an id), `server`, `world`, `realm` or `universe`.
+- `before` and `after` are `{at, id}` of the last row of the page before.
+- An issued key owns every `server_id` it writes for first, until it is revoked. Another key that names that server gets
+  `403 server_not_yours`. The master key may name every server.
+- A field that this server does not know is left out, so a newer plugin can still write.
+
 ## MCPass
 
 Under `/api/mcpass`, with camelCase fields.

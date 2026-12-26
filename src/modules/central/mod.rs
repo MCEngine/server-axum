@@ -5,6 +5,7 @@
 //! this server.
 
 pub mod access;
+mod activity;
 mod brain;
 mod chat;
 mod economy;

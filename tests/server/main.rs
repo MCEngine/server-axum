@@ -21,6 +21,7 @@ mod product;
 mod source;
 
 mod central_access;
+mod central_activity;
 mod central_brain;
 mod central_chat;
 mod central_economy;

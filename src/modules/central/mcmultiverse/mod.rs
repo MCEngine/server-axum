@@ -5,6 +5,7 @@
 
 use axum::Router;
 
+use super::activity::{ActivityFamily, ActivityTables, activity_routes};
 use super::universe::{
     self, PageFamily, PageTables, ParcelTable, PathNames, WorldGuard, delete_routes, page_routes, parcel_routes,
 };
@@ -16,6 +17,7 @@ pub fn routes() -> Router<AppState> {
         .merge(page_routes::<Multiverse>(""))
         .merge(delete_routes::<Multiverse>())
         .merge(parcel_routes::<Multiverse>(WorldGuard::Session))
+        .merge(activity_routes::<Multiverse>("mcmultiverse_item_parcels"))
 }
 
 struct Multiverse;
@@ -33,4 +35,18 @@ impl PageFamily for Multiverse {
     async fn realm(_: &AppState, _: &PathNames) -> Result<Option<String>> {
         Ok(None)
     }
+}
+
+impl ActivityFamily for Multiverse {
+    const ACTIVITY: &'static ActivityTables = &ActivityTables {
+        event: "mcmultiverse_activity_event",
+        audit: "mcmultiverse_activity_audit",
+        stay: "mcmultiverse_activity_stay",
+        first: "mcmultiverse_activity_first",
+        sample: "mcmultiverse_activity_sample",
+        period: "mcmultiverse_activity_period",
+        state: "mcmultiverse_activity_state",
+        server: "mcmultiverse_activity_server",
+        has_realms: false,
+    };
 }

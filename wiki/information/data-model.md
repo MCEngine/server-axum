@@ -319,6 +319,8 @@ here belong to MCMultiverse and MCRealm.
 
 ### MCMultiverse and MCRealm
 
+`{family}` is `mcmultiverse` or `mcrealm`. Only the tables of MCRealm have a realm and a universe.
+
 | Table | Key | Notes |
 |---|---|---|
 | `mcmultiverse_account_inventory`, `mcmultiverse_account_enderchest` | the account, `page_number` | `contents` is long text |
@@ -333,6 +335,13 @@ here belong to MCMultiverse and MCRealm.
 | `mcrealm_universe_worlds` | `world_id` | So a world is in one universe. `world_name`, unique in its universe |
 | `mcrealm_instances` | `server_id` | Address, `max_worlds`, `heartbeat_at` |
 | `mcrealm_world_leases` | `world_id` | So one instance loads a world. `server_id`, `expires_at` |
+| `{family}_activity_event`, `{family}_activity_audit` | `id`, a UUID | What happened, and what an administrator changed. `attributes` is a JSON object of texts |
+| `{family}_activity_stay` | `id`, a UUID | One player in one world, from `entered_at` to `seen_at`. `is_open` while it goes on, `is_estimated` when the server was lost |
+| `{family}_activity_first` | `scope_kind`, `scope_id`, `player_id` | When a player was there for the first time. Never deleted, so a new player is counted once |
+| `{family}_activity_sample` | `id`, a UUID | `metrics` is a JSON object of numbers |
+| `{family}_activity_period` | `kind`, `zone`, `scope_kind`, `scope_id`, `from_at` | A calculated report. It can be calculated again from the stays while they are kept |
+| `{family}_activity_state` | `name` | Which server calculates, and until when everything is calculated |
+| `{family}_activity_server` | `server_id` | The key that writes for this server |
 | `mcrealm_transfer_tickets` | `ticket_hash`, a SHA-256 | Who may arrive where until when. Deleted when used or too old |
 | `mcrealm_world_bundles` | `world_id` | `storage_key`, `size_bytes`, `sha256`, `uploaded_by`. A replaced file is deleted |
 

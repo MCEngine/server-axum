@@ -3,13 +3,14 @@ name: History Index
 description: Reverse-chronological index of all change records for this repository.
 tags:
   - agents/history
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # History Index
 
 ## 2026
 
+- 2026-12-27: [[2026-12-27-activity|Activity]]
 - 2026-12-26: [[2026-12-26-data-integrity|Data Integrity]]
 - 2026-12-26: [[2026-12-26-lease-renewal|Lease Renewal]]
 - 2026-12-26: [[2026-12-26-agent-limits|Agent Limits]]
