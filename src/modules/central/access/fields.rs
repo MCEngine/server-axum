@@ -29,7 +29,14 @@ pub fn rules(body: &JsonBody) -> Result<Vec<AccessRule>> {
     let rules = fields.field("rules").list().max(200).each(|item| item.object(read_rule).required()).required();
     fields.strict();
     fields.finish()?;
-    rules.into_iter().collect()
+    let mut distinct = Vec::new();
+    for rule in rules {
+        let rule = rule?;
+        if !distinct.contains(&rule) {
+            distinct.push(rule);
+        }
+    }
+    Ok(distinct)
 }
 
 fn read_rule(fields: &mut Fields<'_>) -> Result<AccessRule> {

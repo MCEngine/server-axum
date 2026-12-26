@@ -29,3 +29,7 @@ Plan, in this order: chest writes only for the server that has the world, items 
 ### Task 3, `feat/access-rule-list`
 
 - `GET /world-access-rules`, and `GET /realm-access-rules` under `/api/mcrealm`, answer the rules of every place at once. The plugins keep them in memory, so they can refuse a teleport before it happens.
+
+### Task 4, `fix/rule-duplicate`
+
+- A `PUT` of access rules that named a rule twice stored it twice, so one `DELETE` seemed to do nothing. Found by running the storage contract of MCMultiverse against this server.

@@ -285,7 +285,7 @@ Routes on both prefixes:
 | `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |
 | `POST` | `/worlds/{world_id}/open`, `/worlds/{world_id}/close` | | `{world}`; `404 world_not_found`. Closing keeps every row |
 | `PUT` | `/worlds/{world_id}/drop-on-death` | `{drop_on_death}`, `true` or `false` | `{world}`; `404 world_not_found`. A new world has `false`, and a `PUT` of the world keeps what is set |
-| `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
+| `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all, and a rule sent twice is stored once; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
 | `GET` | `/world-access-rules` | | `{access_rules}`: the rules of every world, each with the id of its world as `place_id` |
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
 | `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. Only the server that has the world writes, see below |

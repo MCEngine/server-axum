@@ -99,7 +99,11 @@ async fn changes_rules(server: &TestServer, base: &str) {
     assert_eq!(removed, json!({ "removed": true, "rules": [] }));
 
     let replace = |rules: Value| server.put(&path).with_master_key().json(json!({ "rules": rules })).expect(200);
-    assert_eq!(replace(json!([premium, allow])).await, json!({ "rules": [premium, allow] }));
+    assert_eq!(
+        replace(json!([premium, allow, premium])).await,
+        json!({ "rules": [premium, allow] }),
+        "a rule sent twice"
+    );
     let refused = access(server, &world, PLAYER).await;
     assert_eq!(refused["reason"], "membership_required");
     assert_eq!(refused["required_membership"], json!(["premium"]));
