@@ -9,7 +9,7 @@ updated: 2026-12-26
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.3.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.4.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
@@ -23,12 +23,12 @@ updated: 2026-12-26
 | Check | Command | Last Result | Verified |
 |-------|---------|-------------|----------|
 | Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-26 |
-| Tests, SQLite | `cargo test` | pass, 951 tests | 2026-12-26 |
+| Tests, SQLite | `cargo test` | pass, 955 tests | 2026-12-26 |
 | Tests, PostgreSQL, MySQL, MariaDB | `cargo test` with `TEST_*` | pass | 2026-12-26 |
 | Audit | `cargo audit` | nothing reported | 2026-12-24 |
 
 ## Last Change
 
+- [[2026-12-26-lease-renewal|2026-12-26 Lease Renewal]]
 - [[2026-12-26-agent-limits|2026-12-26 Agent Limits]]
 - [[2026-12-26-account-names|2026-12-26 Account Names]]
-- [[2026-12-25-realm-universes|2026-12-25 Realm Universes]]
