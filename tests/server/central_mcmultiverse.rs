@@ -62,6 +62,7 @@ every_database! {
             "account_uuid": PLAYER,
             "inventory_page_limit": 1,
             "enderchest_page_limit": 1,
+            "personal_world_limit": 1,
             "created_at": "2026-01-01T00:00:00.000Z",
             "updated_at": "2026-01-01T00:00:00.000Z",
         });
@@ -81,6 +82,29 @@ every_database! {
         assert_eq!(raised["account"]["enderchest_page_limit"], 1);
         limits(json!({ "enderchest_page_limit": 0 })).expect_error(400, "validation_failed").await;
         limits(json!({})).expect_error(400, "validation_failed").await;
+    }
+
+    async fn raises_the_number_of_personal_worlds(server: TestServer) {
+        let add = |amount: i64| server.post(&format!("{ACCOUNT}/personal-worlds")).with_master_key().json(json!({ "add": amount }));
+        // A reward may come before the player ever joined, and two may come at once.
+        assert_eq!(add(2).expect(200).await["account"]["personal_world_limit"], 3);
+        tokio::join!(add(1).expect(200), add(1).expect(200));
+        assert_eq!(get(&server, ACCOUNT).await["account"]["personal_world_limit"], 5);
+        let set = |limit: i64| server.patch(&format!("{ACCOUNT}/property")).with_master_key()
+            .json(json!({ "personal_world_limit": limit }));
+        assert_eq!(set(0).expect(200).await["account"]["personal_world_limit"], 0);
+        assert_eq!(add(1000).expect(200).await["account"]["personal_world_limit"], 1000);
+        assert_eq!(add(1).expect(200).await["account"]["personal_world_limit"], 1000);
+        set(1001).expect_error(400, "validation_failed").await;
+        add(0).expect_error(400, "validation_failed").await;
+    }
+
+    async fn remembers_a_void_world(server: TestServer) {
+        let path = format!("{BASE}/worlds/{WORLD}");
+        let world = put(&server, &path, json!({ "world_name": "sky", "environment": "void" })).await;
+        assert_eq!(world["world"]["environment"], "void");
+        let wrong = json!({ "world_name": "sky", "environment": "flat" });
+        server.put(&path).with_master_key().json(wrong).expect_error(400, "validation_failed").await;
     }
 
     async fn gives_a_session_to_one_server_at_a_time_until_its_lock_is_stale(server: TestServer) {

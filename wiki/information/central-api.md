@@ -270,9 +270,10 @@ Routes on both prefixes:
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `PUT` | `/accounts/{type}/{uuid}` | | `201 {account}` when created with one inventory page and one ender chest page, `200` when present |
-| `GET` | `/accounts/{type}/{uuid}` | | `{account}` with `inventory_page_limit` and `enderchest_page_limit`; `404 account_not_found` |
-| `PATCH` | `/accounts/{type}/{uuid}/property` | `{inventory_page_limit?, enderchest_page_limit?}`, each 1 to 1000 | `{account}`; `404 account_not_found` |
+| `PUT` | `/accounts/{type}/{uuid}` | | `201 {account}` when created with one inventory page, one ender chest page and one personal world, `200` when present |
+| `GET` | `/accounts/{type}/{uuid}` | | `{account}` with `inventory_page_limit`, `enderchest_page_limit` and `personal_world_limit`; `404 account_not_found` |
+| `PATCH` | `/accounts/{type}/{uuid}/property` | `{inventory_page_limit?, enderchest_page_limit?, personal_world_limit?}`, 1 to 1000, and 0 to 1000 for the worlds | `{account}`; `404 account_not_found` |
+| `POST` | `/accounts/{type}/{uuid}/personal-worlds` | `{add}`, 1 to 1000 | `{account}`. Raises `personal_world_limit`, at most to 1000. Two calls at once both count. Creates the account when it is missing |
 | `POST` | `/accounts/{type}/{uuid}/session` | `{server_id, stale_seconds?, renew?}` (1 to 3600, default 30) | `{session}` when free, held by this server, or older than `stale_seconds`; `409 session_held` with `held_by` and `locked_at` otherwise. With `renew: true` it only refreshes an own lock, or `409 session_lost` |
 | `DELETE` | `/accounts/{type}/{uuid}/session` | `{server_id}` | `{released}`; only the holder releases |
 | `GET` / `PUT` / `DELETE` | `/accounts/{type}/{uuid}/membership` | `PUT`: `{membership_type, expires_at?}` (ISO 8601 with an offset, `null` for never) | `{membership}` with `active`; `PUT` creates the account; `GET` is `404 membership_not_found` when none; `DELETE` answers `{cleared}` |
@@ -282,7 +283,7 @@ Routes on both prefixes:
 | `DELETE` | `/accounts/{type}/{uuid}` | `{server_id, heir?: {account_type, account_uuid}, sent?: [parcel]}` | `{deleted: true}`: its pages, equipment, limits, membership, name and session are gone. The server must hold the session, or `409 session_lost`. In the same transaction `sent` stores its items as [parcels](#items-on-their-way), and parcels it did not get yet go to the `heir`. The account itself stays, because worlds and other plugins may name it |
 | `GET` | `/worlds` | | `{worlds}` by name |
 | `GET` | `/worlds/by-name/{name}` | | `{world}`; `404 world_not_found` |
-| `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether` or `the_end` | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |
+| `GET` / `PUT` | `/worlds/{world_id}` | `PUT`: `{world_name, environment?, account_type?, account_uuid?}` with `environment` `normal`, `nether`, `the_end` or `void`, a world without terrain | `{world}` with `status` (`open` or `closed`) and `drop_on_death`; `409 world_name_taken`. A world is never deleted |
 | `POST` | `/worlds/{world_id}/open`, `/worlds/{world_id}/close` | | `{world}`; `404 world_not_found`. Closing keeps every row |
 | `PUT` | `/worlds/{world_id}/drop-on-death` | `{drop_on_death}`, `true` or `false` | `{world}`; `404 world_not_found`. A new world has `false`, and a `PUT` of the world keeps what is set |
 | `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all, and a rule sent twice is stored once; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |

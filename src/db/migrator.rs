@@ -58,6 +58,7 @@ migrations![
     "036-agent-limits",
     "037-central-item-parcels",
     "038-central-activity",
+    "039-personal-world-limit",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.
