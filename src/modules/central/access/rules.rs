@@ -1,5 +1,6 @@
 //! Every statement about access rules.
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -15,7 +16,22 @@ pub struct RuleTable {
     pub place_table: &'static str,
 }
 
+/// A rule and the place it is about.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PlacedRule {
+    pub place_id: String,
+    #[serde(flatten)]
+    pub rule: AccessRule,
+}
+
 impl RuleTable {
+    /// The rules of every place, for a server that has to decide without waiting.
+    pub async fn list_all(&self, db: &Db) -> Result<Vec<PlacedRule>, Error> {
+        let Self { table, place_column, .. } = self;
+        let columns = format!("{place_column} as place_id, rule, membership_type, account_type, account_uuid");
+        db.fetch_all(sql(format!("select {columns} from {table} order by {place_column}, created_at, id"))).await
+    }
+
     pub async fn list(&self, db: &Db, place_id: &str) -> Result<Vec<AccessRule>, Error> {
         let Self { table, place_column, .. } = self;
         let rules = sql(format!("select rule, membership_type, account_type, account_uuid from {table}"))

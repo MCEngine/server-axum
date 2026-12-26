@@ -286,6 +286,7 @@ Routes on both prefixes:
 | `POST` | `/worlds/{world_id}/open`, `/worlds/{world_id}/close` | | `{world}`; `404 world_not_found`. Closing keeps every row |
 | `PUT` | `/worlds/{world_id}/drop-on-death` | `{drop_on_death}`, `true` or `false` | `{world}`; `404 world_not_found`. A new world has `false`, and a `PUT` of the world keeps what is set |
 | `GET` / `PUT` / `POST` / `DELETE` | `/worlds/{world_id}/access/rules` | `PUT`: `{rules: [rule]}` replaces all; `POST` / `DELETE`: one rule | `{rules}`; `POST` answers `201` with `added: true` or `200` with `added: false`; `DELETE` answers `removed` |
+| `GET` | `/world-access-rules` | | `{access_rules}`: the rules of every world, each with the id of its world as `place_id` |
 | `GET` | `/worlds/{world_id}/access/{type}/{uuid}` | | `{access}`: `{allowed: true, via}` or `{allowed: false, reason, required_membership}` |
 | `GET` / `PUT` / `DELETE` | `/worlds/{world_id}/chests/{x}/{y}/{z}` | `PUT`: `{contents, server_id?}`, `DELETE`: `{server_id?}` | `{chest}`, one chest block; `404 chest_not_found` or `world_not_found`. `DELETE` answers `{deleted}`. Only the server that has the world writes, see below |
 
@@ -371,6 +372,7 @@ MCRealm only:
 | `GET` / `PATCH` | `/realms/{realm_id}` | `PATCH`: `{realm_name?, display_name?}` | `{realm}` with `status` (`open` or `closed`). A realm is never deleted |
 | `POST` | `/realms/{realm_id}/open`, `/realms/{realm_id}/close` | | `{realm}`; `404 realm_not_found`. Closing keeps every page |
 | `GET` / `PUT` / `POST` / `DELETE` | `/realms/{realm_id}/access/rules` | as for worlds | `{rules}` |
+| `GET` | `/realm-access-rules` | | `{access_rules}`: the rules of every realm, each with the id of its realm as `place_id` |
 | `GET` | `/realms/{realm_id}/access/{type}/{uuid}` | | `{access}`, decided as for worlds by the status and rules of the realm |
 | `GET` | `/universes` | | `{universes}` of every realm, each with `realm_id` and `universe_name` |
 | `POST` | `/realms/{realm_id}/universes` | `{id?, universe_name}` | `201 {universe}`; `404 realm_not_found`; `409 universe_name_taken` or `universe_exists` |

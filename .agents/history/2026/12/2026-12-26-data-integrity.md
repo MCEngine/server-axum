@@ -25,3 +25,7 @@ Plan, in this order: chest writes only for the server that has the world, items 
 - A snapshot takes `sent` and `received`, and `/item-parcels/claim`, `/finish` and `/claimed` serve what falls to the ground.
 - Tests: `tests/server/central_item_parcels.rs`, with claims that race and requests that are sent twice.
 - Deleting an account takes `sent` and `heir`, so its items leave in the transaction of the delete.
+
+### Task 3, `feat/access-rule-list`
+
+- `GET /world-access-rules`, and `GET /realm-access-rules` under `/api/mcrealm`, answer the rules of every place at once. The plugins keep them in memory, so they can refuse a teleport before it happens.
