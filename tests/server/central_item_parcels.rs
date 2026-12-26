@@ -122,15 +122,12 @@ every_database! {
         multiverse_world(&server, WORLD, SERVER_A).await;
         multiverse_world(&server, OTHER_WORLD, SERVER_B).await;
         take(&server, MULTIVERSE, "player", PLAYER, SERVER_A).await;
-        let mut dropped = falling(3, WORLD);
-        dropped["is_dropped"] = json!(true);
-        let parcels = [falling(1, WORLD), falling(2, OTHER_WORLD), dropped];
+        let parcels = [falling(1, WORLD), falling(2, OTHER_WORLD)];
         put(&server, &format!("{}/snapshot", account(MULTIVERSE, PLAYER)), death(&parcels)).expect(200).await;
         assert_eq!(ids(&claim(&server, SERVER_B, &[]).expect(200).await), [id(2)]);
-        // What the server dropped itself is taken from the start.
-        assert_eq!(ids(&claim(&server, SERVER_A, &[id(3)]).expect(200).await), [id(1)]);
+        assert_eq!(ids(&claim(&server, SERVER_A, &[]).expect(200).await), [id(1)]);
         let open = get(&server, &format!("{MULTIVERSE}/item-parcels/claimed")).await;
-        assert_eq!(open["item_parcels"].as_array().unwrap().len(), 3);
+        assert_eq!(open["item_parcels"].as_array().unwrap().len(), 2);
     }
 
     async fn one_of_the_claims_that_race_gets_a_parcel(server: TestServer) {

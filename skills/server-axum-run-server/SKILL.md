@@ -54,11 +54,11 @@ export MCCENTRAL_SERVER_API_KEY="$(openssl rand -hex 32)"
 2. Start it with Docker, in the clone:
 
 ```bash
-docker build -t server-axum:1.4.0 .
+docker build -t server-axum:1.5.0 .
 docker run -d --name server-axum -p 3000:3000 \
   -v server-axum-data:/data \
   -e JWT_SECRET -e MCCENTRAL_SERVER_API_KEY \
-  server-axum:1.4.0
+  server-axum:1.5.0
 ```
 
 Keep the `/data` volume. It holds the SQLite database and the uploaded files. The server runs as uid 1000,

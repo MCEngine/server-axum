@@ -26,7 +26,7 @@ pub struct ParcelTable {
 /// Where a parcel goes: to an account, or to a block of a world where the items fall.
 pub enum Destination {
     Account { account: AccountKey, realm_id: Option<String> },
-    Block { world_id: String, x: i64, y: i64, z: i64, is_dropped: bool },
+    Block { world_id: String, x: i64, y: i64, z: i64 },
 }
 
 pub struct NewParcel {
@@ -78,9 +78,8 @@ pub struct Claim {
 
 impl ParcelTable {
     /// Stores parcels in the transaction that takes their items away. One that is stored
-    /// already stays as it is. `sender` is the server that drops the parcels which are
-    /// on the ground already.
-    pub async fn send(&self, tx: &Db, parcels: &[NewParcel], sender: &str, at: Timestamp) -> Result<(), Error> {
+    /// already stays as it is.
+    pub async fn send(&self, tx: &Db, parcels: &[NewParcel], at: Timestamp) -> Result<(), Error> {
         for parcel in parcels {
             let row = insert(self.name).set("id", &parcel.id).set("contents", &parcel.contents).set("created_at", at);
             let row = match &parcel.destination {
@@ -88,9 +87,8 @@ impl ParcelTable {
                     let row = row.set("account_type", &account.account_type).set("account_uuid", &account.account_uuid);
                     if self.has_realms { row.set("realm_id", realm_id.as_deref()) } else { row }
                 }
-                Destination::Block { world_id, x, y, z, is_dropped } => {
-                    let row = row.set("world_id", world_id).set("x", *x).set("y", *y).set("z", *z);
-                    if *is_dropped { row.set("claimed_by", sender).set("claimed_at", at) } else { row }
+                Destination::Block { world_id, x, y, z } => {
+                    row.set("world_id", world_id).set("x", *x).set("y", *y).set("z", *z)
                 }
             };
             tx.execute(row.or_ignore(&["id"])).await?;

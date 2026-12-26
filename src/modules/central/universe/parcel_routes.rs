@@ -105,7 +105,6 @@ fn block(parcel: &mut Fields<'_>) -> Destination {
         x: coordinate(parcel, "x"),
         y: coordinate(parcel, "y"),
         z: coordinate(parcel, "z"),
-        is_dropped: parcel.boolean("is_dropped").default(false),
     }
 }
 

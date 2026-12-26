@@ -33,3 +33,7 @@ Plan, in this order: chest writes only for the server that has the world, items 
 ### Task 4, `fix/rule-duplicate`
 
 - A `PUT` of access rules that named a rule twice stored it twice, so one `DELETE` seemed to do nothing. Found by running the storage contract of MCMultiverse against this server.
+
+### Task 5, `release/1.5.0`
+
+- `is_dropped` of a parcel is gone. It was never released, and both plugins let the storage have the items before they fall.
