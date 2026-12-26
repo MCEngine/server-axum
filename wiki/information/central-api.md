@@ -2,7 +2,8 @@
 
 [Back to README](../../README.md)
 
-Every route the MCEngine plugins keep their data with. A plugin calls them when its `config.yml` says:
+Every route the MCEngine plugins keep their data with. A plugin calls them when it has these settings
+(`/mclibs settings set {Plugin} {setting} {value}`; MCLibs itself has them in its `config.yml`):
 
 ```yaml
 database:
@@ -185,6 +186,8 @@ Here `account_type` has up to 50 characters and `account_uuid` up to 64, in any 
 | `GET` | `/sessions` | `?account_type&account_uuid` | The session |
 | `POST` | `/modes` | `{account_type, account_uuid, agent_mode}` with `agentic`, `filter` or `manual` | `204`; how often the account is asked before an AI tool runs |
 | `GET` | `/modes` | `?account_type&account_uuid` | `{account_type, account_uuid, agent_mode, created_at, updated_at}`; `404 mode_not_found` |
+| `POST` | `/limits` | `{account_type, account_uuid, limit_name, amount}` with `slaves` or `iterations`, and an amount from 0 to 2147483647 | `204`; how many slave agents and rounds the account allows, where the highest amount means no limit |
+| `GET` | `/limits` | `?account_type&account_uuid` | A list of `{limit_name, amount}`, empty when the account chose none |
 | `POST` | `/logs` | `{account_type, account_uuid, platform_id, model_id, chat_history, token_total_usage}` | `201` and the log with its numeric `id` |
 | `GET` | `/logs` | `?account_type&account_uuid&limit` | Newest first; `limit` 1 to 500, default 20 |
 | `POST` | `/prompts` | `{account_type, account_uuid, prompt_id, prompt, tools}` | The stored prompt; an id that exists is left as it is |

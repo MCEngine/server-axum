@@ -211,7 +211,7 @@ every_database! {
         add_currency(&server, "coin", "Coin", true).await;
         economy(&server, new_operation(json!([change(ACCOUNT, json!(10)), change(PLAYER, json!(10))]))).await;
         let pay = |n: usize| {
-            let (from, to) = if n % 2 == 0 { (ACCOUNT, PLAYER) } else { (PLAYER, ACCOUNT) };
+            let (from, to) = if n.is_multiple_of(2) { (ACCOUNT, PLAYER) } else { (PLAYER, ACCOUNT) };
             economy(&server, new_operation(json!([change(from, json!(-1)), change(to, json!(1))])))
         };
         join_all((0..12).map(pay)).await;

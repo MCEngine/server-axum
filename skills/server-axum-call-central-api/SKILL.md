@@ -23,7 +23,9 @@ Not for the `/api/v1` routes (accounts, products, downloads). They take account 
   `mcc_<id>.<seed>` with the scope of the family. Never commit either.
 - `GET /health` needs no credential. Call it to check the address.
 
-An MCEngine plugin needs no code for this. Set in its `config.yml`:
+An MCEngine plugin needs no code for this. An operator sets these settings of the plugin with
+`/mclibs settings set {Plugin} {setting} {value}`, and the token with
+`/mclibs settings secret {Plugin} central_server.token`. MCLibs itself has them in its `config.yml`:
 
 ```yaml
 database:

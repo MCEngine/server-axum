@@ -124,6 +124,19 @@ every_database! {
         post(&server, "modes", of_player(json!({ "agent_mode": "root" })), 400).await;
     }
 
+    async fn keeps_the_limits_of_an_account(server: TestServer) {
+        let path = format!("limits?{OWNER}");
+        assert_eq!(get(&server, &path).await, json!([]));
+        for (name, amount) in [("slaves", 5), ("slaves", 0), ("iterations", 2_147_483_647)] {
+            post(&server, "limits", of_player(json!({ "limit_name": name, "amount": amount })), 204).await;
+        }
+        assert_eq!(get(&server, &path).await, json!([
+            { "limit_name": "iterations", "amount": 2_147_483_647 }, { "limit_name": "slaves", "amount": 0 },
+        ]));
+        post(&server, "limits", of_player(json!({ "limit_name": "tokens", "amount": 1 })), 400).await;
+        post(&server, "limits", of_player(json!({ "limit_name": "slaves", "amount": -1 })), 400).await;
+    }
+
     async fn numbers_logs_and_lists_the_newest_first(server: TestServer) {
         // The longest type a plugin may use, and a history a MySQL `text` cannot hold.
         let (clan, history) = ("c".repeat(50), "h".repeat(70_000));
