@@ -16,6 +16,7 @@ use super::accounts::{self, PageLimits};
 use super::chests::{self, Block};
 use super::contents::contents;
 use super::path::PathNames;
+use super::world_guard::{WorldGuard, WorldWriter};
 use super::worlds::{self, NewWorld};
 use super::{membership_routes, name_routes, sessions};
 use crate::error::{Error, Result};
@@ -29,7 +30,7 @@ type NameRule = fn(&str) -> bool;
 
 const MAX_WORLD_NAME: usize = 255;
 
-pub fn routes(is_world_name: NameRule) -> Router<AppState> {
+pub fn routes(is_world_name: NameRule, guard: WorldGuard) -> Router<AppState> {
     let set_status =
         |status: &'static str| post(move |app: State<AppState>, path: PathNames| set_world_status(app, path, status));
     Router::new()
@@ -45,7 +46,12 @@ pub fn routes(is_world_name: NameRule) -> Router<AppState> {
         .route("/worlds/{worldId}/open", set_status("open"))
         .route("/worlds/{worldId}/close", set_status("closed"))
         .route("/worlds/{worldId}/drop-on-death", put(set_drop_on_death))
-        .route("/worlds/{worldId}/chests/{x}/{y}/{z}", get(read_chest).put(save_chest).delete(delete_chest))
+        .route(
+            "/worlds/{worldId}/chests/{x}/{y}/{z}",
+            get(read_chest)
+                .put(move |app, path, body| save_chest(app, path, body, guard))
+                .delete(move |app, path, body| delete_chest(app, path, body, guard)),
+        )
         .merge(membership_routes::routes())
         .merge(name_routes::routes())
         .merge(access_routes::<WorldPlace>("/worlds/{worldId}"))
@@ -208,17 +214,28 @@ async fn read_chest(State(app): State<AppState>, path: PathNames) -> Result<Json
     Ok(Json(json!({ "chest": chest })))
 }
 
-async fn save_chest(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+async fn save_chest(
+    State(app): State<AppState>,
+    path: PathNames,
+    body: JsonBody,
+    guard: WorldGuard,
+) -> Result<Json<Value>> {
     let mut fields = body.fields();
     let contents = contents(fields.text("contents")).required();
     let server_id = uuid(fields.text("server_id")).nullish();
     fields.strict();
     fields.finish()?;
-    let chest = chests::put(&app.db, &block(&path)?, &contents, server_id.as_deref(), app.now()).await?;
+    let writer = WorldWriter { guard, server_id };
+    let chest = chests::put(&app.db, &block(&path)?, &contents, &writer, app.now()).await?;
     Ok(Json(json!({ "chest": chest })))
 }
 
-async fn delete_chest(State(app): State<AppState>, path: PathNames, body: JsonBody) -> Result<Json<Value>> {
+async fn delete_chest(
+    State(app): State<AppState>,
+    path: PathNames,
+    body: JsonBody,
+    guard: WorldGuard,
+) -> Result<Json<Value>> {
     let server_id = match body.value {
         None => None,
         Some(_) => {
@@ -229,7 +246,8 @@ async fn delete_chest(State(app): State<AppState>, path: PathNames, body: JsonBo
             server_id
         }
     };
-    let is_deleted = chests::delete(&app.db, &block(&path)?, server_id.as_deref(), app.now()).await?;
+    let writer = WorldWriter { guard, server_id };
+    let is_deleted = chests::delete(&app.db, &block(&path)?, &writer, app.now()).await?;
     Ok(Json(json!({ "deleted": is_deleted })))
 }
 

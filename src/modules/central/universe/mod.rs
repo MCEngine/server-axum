@@ -17,6 +17,7 @@ mod pages;
 mod path;
 mod routes;
 mod sessions;
+mod world_guard;
 mod worlds;
 
 pub use access_routes::{AccessPlace, Place, access_routes};
@@ -26,4 +27,5 @@ pub use page_routes::{PageFamily, delete_routes, page_routes};
 pub use pages::PageTables;
 pub use path::PathNames;
 pub use routes::{owner, routes};
+pub use world_guard::WorldGuard;
 pub use worlds::{is_folder_name, no_such_world, require_world};
