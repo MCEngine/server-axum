@@ -47,6 +47,7 @@ impl ActivityFamily for Multiverse {
         period: "mcmultiverse_activity_period",
         state: "mcmultiverse_activity_state",
         server: "mcmultiverse_activity_server",
+        server_type: "mcmultiverse_activity_server_type",
         has_realms: false,
     };
 }

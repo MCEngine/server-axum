@@ -44,6 +44,7 @@ impl ActivityFamily for Realms {
         period: "mcrealm_activity_period",
         state: "mcrealm_activity_state",
         server: "mcrealm_activity_server",
+        server_type: "mcrealm_activity_server_type",
         has_realms: true,
     };
 }

@@ -446,6 +446,8 @@ is refused, because MCMultiverse has none.
 | `POST` | `/first-seen` | `{player_id}` | `{first_seen}` or `null` |
 | `PUT` | `/periods` | `{periods: [{kind, zone, scope_kind, scope_id?, from, to, calculated_at, report}]}` | `{saved}`; replaces the report of the same period |
 | `POST` | `/periods` | `{kind, zone, scope?, from, to, limit}` | `{reports}` of the periods that begin in the range |
+| `PUT` | `/server-types` | `{server_id, server_type, since_at}` | `{server_type}`. A row is added only when the server ran something else before. `403 server_not_yours` |
+| `POST` | `/server-types` | `{limit}`, at most 5000 | `{servers: [{server_id, since_at, server_type}]}`, newest first |
 | `POST` | `/work/claim` | `{holder, lease_millis}` | `{work: {now, done_at, earliest_changed}}`, or `null` while another server calculates |
 | `POST` | `/work/finish` | `{holder, done_at}` | `{finished}` |
 | `POST` | `/prune` | `{data, before, limit}`, `data` is `events`, `audit`, `stays`, `samples` or `periods` | `{deleted}`, at most `limit` |
@@ -459,6 +461,7 @@ is refused, because MCMultiverse has none.
   replaces a newer one. No stay is longer than a day, the plugin starts a new one then.
 - A sample is `{id, instance_id, world_id?, taken_at, metrics}`, where `metrics` holds at most 32 numbers.
 - A `scope` is `{kind, id}` with the kind `network` (without an id), `server`, `world`, `realm` or `universe`.
+- A `server_type` is any text of 1 to 64 characters, such as `Paper`, so new server software needs no new version here.
 - `before` and `after` are `{at, id}` of the last row of the page before.
 - An issued key owns every `server_id` it writes for first, until it is revoked. Another key that names that server gets
   `403 server_not_yours`. The master key may name every server.

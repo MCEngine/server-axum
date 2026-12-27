@@ -44,7 +44,7 @@ pub fn time(fields: &mut Fields<'_>, name: &str) -> i64 {
     fields.int(name).min(0).required()
 }
 
-fn past(fields: &mut Fields<'_>, name: &str, now: i64) -> i64 {
+pub fn past(fields: &mut Fields<'_>, name: &str, now: i64) -> i64 {
     fields.int(name).min(0).max(now + MAX_AHEAD_MILLIS).required()
 }
 
