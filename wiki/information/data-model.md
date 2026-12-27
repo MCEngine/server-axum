@@ -342,6 +342,7 @@ here belong to MCMultiverse and MCRealm.
 | `{family}_activity_period` | `kind`, `zone`, `scope_kind`, `scope_id`, `from_at` | A calculated report. It can be calculated again from the stays while they are kept |
 | `{family}_activity_state` | `name` | Which server calculates, and until when everything is calculated |
 | `{family}_activity_server` | `server_id` | The key that writes for this server |
+| `{family}_activity_server_type` | `server_id`, `since_at` | The server software this server runs since then, as free text. Never deleted, one row for each change |
 | `mcrealm_transfer_tickets` | `ticket_hash`, a SHA-256 | Who may arrive where until when. Deleted when used or too old |
 | `mcrealm_world_bundles` | `world_id` | `storage_key`, `size_bytes`, `sha256`, `uploaded_by`. A replaced file is deleted |
 

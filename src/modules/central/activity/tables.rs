@@ -10,6 +10,7 @@ pub struct ActivityTables {
     pub period: &'static str,
     pub state: &'static str,
     pub server: &'static str,
+    pub server_type: &'static str,
     /// Whether a world belongs to a universe of a realm. MCMultiverse has only worlds.
     pub has_realms: bool,
 }

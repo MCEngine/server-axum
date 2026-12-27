@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::queries::{self, EventQuery, SampleQuery, StayQuery};
 use super::tables::{ActivityFamily, ActivityTables};
 use super::work::{self, PeriodQuery};
-use super::{fields, records, servers};
+use super::{fields, records, server_types, servers};
 use crate::db::sql;
 use crate::error::Result;
 use crate::http::{Fields, JsonBody};
@@ -26,7 +26,7 @@ type Answer = Result<Json<Value>>;
 
 /// `parcels` is the table of the items on their way, whose backlog is a sign of health.
 pub fn activity_routes<F: ActivityFamily>(parcels: &'static str) -> Router<AppState> {
-    let routes: [(&str, MethodRouter<AppState>); 14] = [
+    let routes: [(&str, MethodRouter<AppState>); 15] = [
         ("/record", post(record::<F>)),
         ("/session", post(session::<F>)),
         ("/recover", post(recover::<F>)),
@@ -37,6 +37,7 @@ pub fn activity_routes<F: ActivityFamily>(parcels: &'static str) -> Router<AppSt
         ("/cohort", post(cohort::<F>)),
         ("/first-seen", post(first_seen::<F>)),
         ("/periods", put(save_periods::<F>).post(periods::<F>)),
+        ("/server-types", put(save_server_type::<F>).post(server_types::<F>)),
         ("/work/claim", post(claim::<F>)),
         ("/work/finish", post(finish::<F>)),
         ("/prune", post(prune::<F>)),
@@ -197,6 +198,30 @@ async fn periods<F: ActivityFamily>(State(app): State<AppState>, body: JsonBody)
     fields.strict();
     fields.finish()?;
     Ok(Json(json!({ "reports": work::periods(&app.db, tables::<F>(), query).await? })))
+}
+
+async fn save_server_type<F: ActivityFamily>(
+    State(app): State<AppState>,
+    Extension(caller): Extension<CentralCaller>,
+    body: JsonBody,
+) -> Answer {
+    let mut fields = body.fields();
+    let server_id = uuid(fields.text("server_id")).required();
+    let server_type = fields.text("server_type").min(1).max(64).required();
+    let since = fields::past(&mut fields, "since_at", app.now().millis());
+    fields.strict();
+    fields.finish()?;
+    servers::require_own(&app.db, tables::<F>(), &caller, &server_id, app.now()).await?;
+    server_types::save(&app.db, tables::<F>(), &server_id, &server_type, since).await?;
+    Ok(Json(json!({ "server_type": server_type })))
+}
+
+async fn server_types<F: ActivityFamily>(State(app): State<AppState>, body: JsonBody) -> Answer {
+    let mut fields = body.fields();
+    let limit = limit(&mut fields, MAX_ROWS);
+    fields.strict();
+    fields.finish()?;
+    Ok(Json(json!({ "servers": server_types::newest(&app.db, tables::<F>(), limit).await? })))
 }
 
 async fn claim<F: ActivityFamily>(State(app): State<AppState>, body: JsonBody) -> Answer {

@@ -211,6 +211,31 @@ every_database! {
         server.post(&path).signed_by(&second).json(body()).expect(200).await;
     }
 
+    async fn a_server_type_is_stored_when_it_changes(server: TestServer) {
+        let save = |id: &'static str, kind: &'static str, at: i64| server.put(&format!("{WORLDS}/server-types"))
+            .with_master_key().json(json!({ "server_id": id, "server_type": kind, "since_at": at }));
+        save(SERVER_A, "Spigot", NOW - 3 * DAY).expect(200).await;
+        save(SERVER_A, "Spigot", NOW - 2 * DAY).expect(200).await;
+        save(SERVER_B, "Some New Server", NOW - DAY).expect(200).await;
+        save(SERVER_A, "Folia", NOW).expect(200).await;
+        let types = |base: &'static str| post(&server, format!("{base}/server-types"), json!({ "limit": 10 }));
+        assert_eq!(types(WORLDS).await["servers"], json!([
+            { "server_id": SERVER_A, "since_at": NOW, "server_type": "Folia" },
+            { "server_id": SERVER_B, "since_at": NOW - DAY, "server_type": "Some New Server" },
+            { "server_id": SERVER_A, "since_at": NOW - 3 * DAY, "server_type": "Spigot" },
+        ]));
+        assert_eq!(types(REALMS).await["servers"], json!([]));
+        save(SERVER_A, "", NOW).expect(400).await;
+        save(SERVER_A, "Paper", NOW + DAY).expect(400).await;
+
+        let path = format!("{WORLDS}/server-types");
+        let body = json!({ "server_id": SERVER_B, "server_type": "Paper", "since_at": NOW });
+        let first = server.issue_central_key("first", &["mcmultiverse"]).await;
+        let second = server.issue_central_key("second", &["mcmultiverse"]).await;
+        server.put(&path).signed_by(&first).json(body.clone()).expect(200).await;
+        server.put(&path).signed_by(&second).json(body).expect_error(403, "server_not_yours").await;
+    }
+
     async fn refuses_what_does_not_fit(server: TestServer) {
         let send = |rows: Value| {
             let body = json!({ "server_id": SERVER_A, "events": rows });

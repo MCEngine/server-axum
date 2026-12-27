@@ -7,6 +7,7 @@ mod fields;
 mod queries;
 mod records;
 mod routes;
+mod server_types;
 mod servers;
 mod tables;
 mod work;
