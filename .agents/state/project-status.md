@@ -9,7 +9,7 @@ updated: 2026-12-27
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.6.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.6.1. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
