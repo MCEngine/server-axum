@@ -43,7 +43,7 @@ pub async fn events(db: &Db, tables: &ActivityTables, query: EventQuery) -> Resu
         if query.is_audit { tables.audit } else { tables.event }
     ))
     .bind(query.from)
-    .bind(query.to)
+    .bind(page_to(query.to, &query.before))
     .push_some(" and event_type = ?", query.event_type)
     .push_some(" and player_id = ?", query.player_id)
     .push_some(" and server_id = ?", query.server_id)
@@ -81,6 +81,17 @@ pub struct StayQuery {
     pub limit: i64,
 }
 
+/// Where a page in rising order begins. Without this a database finds the first row of the page by reading every
+/// page before it.
+fn page_from(from: i64, after: &Option<Cursor>) -> i64 {
+    after.as_ref().map_or(from, |cursor| from.max(cursor.at))
+}
+
+/// Where a page in falling order begins, for the same reason.
+fn page_to(to: i64, before: &Option<Cursor>) -> i64 {
+    before.as_ref().map_or(to, |cursor| to.min(cursor.at.saturating_add(1)))
+}
+
 fn after(rows: Sql, column: &str, cursor: Option<Cursor>) -> Sql {
     match cursor {
         None => rows,
@@ -100,7 +111,7 @@ pub async fn stays(db: &Db, tables: &ActivityTables, query: StayQuery) -> Result
          end_reason, is_estimated from {} where entered_at >= ? and entered_at < ? and seen_at >= ?",
         tables.stay
     ))
-    .bind(query.from.saturating_sub(MAX_STAY_MILLIS))
+    .bind(page_from(query.from.saturating_sub(MAX_STAY_MILLIS), &query.after))
     .bind(query.to)
     .bind(query.from)
     .push_some(" and player_id = ?", query.player_id);
@@ -133,7 +144,7 @@ pub async fn samples(db: &Db, tables: &ActivityTables, query: SampleQuery) -> Re
         "select id, server_id, instance_id, world_id, taken_at, metrics from {} where taken_at >= ? and taken_at < ?",
         tables.sample
     ))
-    .bind(query.from)
+    .bind(page_from(query.from, &query.after))
     .bind(query.to)
     .push_some(" and server_id = ?", query.server_id);
     let rows = after(rows, "taken_at", query.after).push(" order by taken_at, id limit ?").bind(query.limit);
