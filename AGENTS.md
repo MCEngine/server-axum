@@ -67,6 +67,7 @@ For changing this repository:
 - [Add a Central Plugin Family](.agents/skills/add-central-plugin-family/SKILL.md): central routes for a plugin
 - [Add a Database Migration](.agents/skills/add-migration/SKILL.md): schema change
 - [Add an Environment Variable](.agents/skills/add-environment-variable/SKILL.md): new config key
+- [Release a Version](.agents/skills/release-a-version/SKILL.md): ship an approved version
 - [Maintain Agent Docs](.agents/skills/maintain-agent-docs/SKILL.md): keep these docs current
 
 For using the server (published, public contract only):
