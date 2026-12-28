@@ -60,6 +60,7 @@ migrations![
     "038-central-activity",
     "039-personal-world-limit",
     "040-server-type",
+    "041-plugin-log",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

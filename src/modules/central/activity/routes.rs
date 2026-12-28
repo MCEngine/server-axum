@@ -9,12 +9,13 @@ use serde_json::{Value, json};
 use super::queries::{self, EventQuery, SampleQuery, StayQuery};
 use super::tables::{ActivityFamily, ActivityTables};
 use super::work::{self, PeriodQuery};
-use super::{fields, records, server_types, servers};
+use super::{fields, records, server_types};
 use crate::db::sql;
 use crate::error::Result;
 use crate::http::{Fields, JsonBody};
 use crate::modules::central::http::uuid;
 use crate::modules::central::keys::CentralCaller;
+use crate::modules::central::servers;
 use crate::state::AppState;
 use crate::util::clock::Timestamp;
 
@@ -66,7 +67,7 @@ async fn record<F: ActivityFamily>(
     let mut fields = body.fields();
     let batch = fields::batch(&mut fields, tables::<F>().has_realms, app.now().millis());
     fields.finish()?;
-    servers::require_own(&app.db, tables::<F>(), &caller, &batch.server_id, app.now()).await?;
+    servers::require_own(&app.db, tables::<F>().server, &caller, &batch.server_id, app.now()).await?;
     records::store(&app.db, tables::<F>(), &batch, app.now()).await?;
     Ok(Json(json!({ "recorded": batch.events.len() + batch.stays.len() + batch.samples.len() })))
 }
@@ -94,7 +95,7 @@ async fn recover<F: ActivityFamily>(
     let stale = fields.int("stale_millis").min(60_000).required();
     fields.strict();
     fields.finish()?;
-    servers::require_own(&app.db, tables::<F>(), &caller, &server_id, app.now()).await?;
+    servers::require_own(&app.db, tables::<F>().server, &caller, &server_id, app.now()).await?;
     let closed = records::recover(&app.db, tables::<F>(), &server_id, &instance_id, stale, app.now()).await?;
     Ok(Json(json!({ "closed": closed })))
 }
@@ -211,7 +212,7 @@ async fn save_server_type<F: ActivityFamily>(
     let since = fields::past(&mut fields, "since_at", app.now().millis());
     fields.strict();
     fields.finish()?;
-    servers::require_own(&app.db, tables::<F>(), &caller, &server_id, app.now()).await?;
+    servers::require_own(&app.db, tables::<F>().server, &caller, &server_id, app.now()).await?;
     server_types::save(&app.db, tables::<F>(), &server_id, &server_type, since).await?;
     Ok(Json(json!({ "server_type": server_type })))
 }
