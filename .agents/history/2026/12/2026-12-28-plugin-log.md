@@ -19,3 +19,7 @@ The owner wants a log in every plugin, as detailed as the one of MCMultiverse an
 - Every entry has an id from the game server, so a batch that is sent twice changes nothing.
 - `servers.rs` moved from `activity/` to `central/`, because both check which key speaks for a server.
 - Tests: `tests/server/central_plugin_log.rs`.
+
+### Task 2, release
+
+- Released as 1.8.0. MCLibs 0.14.0 keeps its log on the disk of the game server until this version runs, so the order of the update does not matter.
