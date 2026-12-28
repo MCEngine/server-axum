@@ -3,7 +3,7 @@ name: Project Status
 description: Current state of the server-axum repository, including implemented capabilities, build and test health, and versions, as last verified.
 tags:
   - agents/state
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Project Status
@@ -15,7 +15,7 @@ updated: 2026-12-27
 
 - `/api/v1`: `identity`, `auth`, `product`, `source`, `fleet`, `audit`, `news`: complete, see [[repository-map]]
 - Central routes of every plugin family, with MCPass, MCBackpack, MCAchievement and MCParty, and the brain: complete
-- Migrations 001 to 040 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
+- Migrations 001 to 041 on SQLite, PostgreSQL, MySQL 8 and MariaDB: complete, see [[persistence-rules]]
 - Container image: written, never built, see [[container-image]]
 
 ## Build and Test Health
@@ -29,6 +29,7 @@ updated: 2026-12-27
 
 ## Last Change
 
+- [[2026-12-28-plugin-log|2026-12-28 Plugin Log]]
 - [[2026-12-27-activity|2026-12-27 Activity]]
 - [[2026-12-26-data-integrity|2026-12-26 Data Integrity]]
 - [[2026-12-26-lease-renewal|2026-12-26 Lease Renewal]]

@@ -38,7 +38,7 @@ A family is the routes of one plugin or plugin group. The prefix of each is the 
 | [`/api/mcbackpack`](#mcbackpack) | `mcbackpack` | MCBackpack |
 | [`/api/mcachievement`](#mcachievement) | `mcachievement` | MCAchievement |
 | [`/api/mcparty`](#mcparty) | `mcparty` | MCParty |
-| [`/api/mclibs`](#mclibs) | `mclibs` | MCLibs, for the settings of every plugin |
+| [`/api/mclibs`](#mclibs) | `mclibs` | MCLibs, for the settings and the log of every plugin |
 
 ## Keys
 
@@ -565,6 +565,23 @@ Under `/api/mclibs`. MCLibs keeps the settings of every plugin here, so all serv
 
 `plugin` has 1 to 64 characters and `setting` 1 to 190, such as `queue.workers`. `value` is JSON as text. MCLibs encrypts
 tokens and passwords before it sends them, and this server cannot read them.
+
+The log says what happened in every plugin, as an event log and an audit log. MCMultiverse and MCRealm keep theirs under
+`/activity` instead.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `POST` | `/log/record` | `{server_id, instance_id, entries}`, 1 to 1000 entries | `{recorded}`; an entry that is sent again changes nothing |
+| `POST` | `/log/entries` | `{audit, from, to, limit, plugin?, event_type?, player_id?, server_id?, min_severity?, before?}` | `{entries}`, the newest first |
+| `POST` | `/log/prune` | `{audit, before, limit}`, `limit` up to 5000 | `{deleted}`; call it again until it is 0 |
+
+An entry is `{id, plugin, plugin_version, event_type, category, severity, source, occurred_at, player_id?, actor_type,
+actor_id?, actor_name?, correlation_id?, attributes}`. `category` is `activity`, `operation`, `integrity` or `audit`, and
+`audit` alone goes to the audit log. `severity` is `debug`, `info`, `warning`, `error` or `critical`. `attributes` has at
+most 32 texts of 500 characters. `player_id` in a search finds what a player did and what was done to them. `before` is
+`{at, id}` of the last entry of the page before, and `limit` is at most 500. Times are milliseconds since 1970.
+
+The first issued key that writes for a `server_id` owns it until the key is revoked; another key gets `403 server_not_yours`.
 
 ## Central Brain
 
