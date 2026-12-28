@@ -37,4 +37,5 @@ mod central_mcrealm;
 mod central_mcstory;
 mod central_membership;
 mod central_packages;
+mod central_plugin_log;
 mod central_settings;
