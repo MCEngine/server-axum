@@ -17,6 +17,7 @@ pub enum CentralScope {
     Mcbackpack,
     Mcachievement,
     Mcparty,
+    Mcquest,
     Mclibs,
 }
 
@@ -24,7 +25,7 @@ pub enum CentralScope {
 pub const EVERY_SCOPE: &str = "*";
 
 impl CentralScope {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Identity,
         Self::Economy,
         Self::Mcagents,
@@ -39,6 +40,7 @@ impl CentralScope {
         Self::Mcbackpack,
         Self::Mcachievement,
         Self::Mcparty,
+        Self::Mcquest,
         Self::Mclibs,
     ];
 
@@ -58,6 +60,7 @@ impl CentralScope {
             Self::Mcbackpack => "mcbackpack",
             Self::Mcachievement => "mcachievement",
             Self::Mcparty => "mcparty",
+            Self::Mcquest => "mcquest",
             Self::Mclibs => "mclibs",
         }
     }

@@ -20,6 +20,7 @@ mod mclog;
 mod mcmultiverse;
 mod mcparty;
 mod mcpass;
+mod mcquest;
 mod mcrealm;
 mod mcstory;
 mod membership;
@@ -54,6 +55,7 @@ pub fn routes(app: &AppState) -> Router<AppState> {
         ("/api/mcbackpack", CentralScope::Mcbackpack, mcbackpack::routes()),
         ("/api/mcachievement", CentralScope::Mcachievement, mcachievement::routes()),
         ("/api/mcparty", CentralScope::Mcparty, mcparty::routes()),
+        ("/api/mcquest", CentralScope::Mcquest, mcquest::routes()),
         ("/api/mclibs", CentralScope::Mclibs, settings::routes().merge(plugin_log::routes())),
     ];
     families.into_iter().fold(Router::new(), |routes, (prefix, scope, family)| {

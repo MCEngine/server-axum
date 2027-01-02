@@ -38,6 +38,7 @@ A family is the routes of one plugin or plugin group. The prefix of each is the 
 | [`/api/mcbackpack`](#mcbackpack) | `mcbackpack` | MCBackpack |
 | [`/api/mcachievement`](#mcachievement) | `mcachievement` | MCAchievement |
 | [`/api/mcparty`](#mcparty) | `mcparty` | MCParty |
+| [`/api/mcquest`](#mcquest) | `mcquest` | MCQuest |
 | [`/api/mclibs`](#mclibs) | `mclibs` | MCLibs, for the settings and the log of every plugin |
 
 ## Keys
@@ -574,6 +575,21 @@ A change answers `{outcome}` with `200`, also when a rule refused it, and then n
 the caller thinks leads the party. When that is wrong, or the party is gone, the outcome is `changed`. A party name has 1 to
 32 characters: `a-z`, `0-9` and single `-` between them. A player is in one party at a time. The items of a party are stored
 by MCMultiverse or MCRealm under the account type `party` and the id of the party.
+
+## MCQuest
+
+Under `/api/mcquest`, with camelCase fields. A quest id has 1 to 64 characters: `a-z`, `0-9`, `_` and `-`. `scope` is the
+realm, or empty.
+
+| Method | Path | Body | Answer |
+|---|---|---|---|
+| `GET` | `/quests` | | `{quests: [{id, definition}]}`; `definition` is JSON only the plugin reads |
+| `PUT` | `/quests/{id}` | `{definition}` | `204` |
+| `DELETE` | `/quests/{id}` | | `204`, or `404`; progress and places go too |
+| `GET` | `/players/{player}/progress` | | `{rows: [{questId, scope, period, status, count, attempts, successes, deadline}]}` |
+| `PUT` | `/players/{player}/progress/{id}` | `{scope, period, status, count, attempts, successes, deadline}` | `204` |
+| `POST` | `/quests/{id}/places` | `{scope, player, max}` | `{claimed}`; atomic, and a player who has a place keeps it |
+| `GET` | `/quests/{id}/places?scope=` | | `{taken}` |
 
 ## MCLibs
 

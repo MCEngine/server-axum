@@ -369,6 +369,15 @@ here belong to MCMultiverse and MCRealm.
 | `mcparty_members` | `player`, a UUID | So a player is in one party. `player_name`, `party_id`. Goes with the party |
 | `mcparty_returns` | `party_id` | A disbanded party whose items its last leader, `heir`, did not get yet |
 
+### MCQuest
+
+| Table | Key | Notes |
+|---|---|---|
+| `mcquest_quests` | `quest_id` | `definition`, JSON only the plugin reads |
+| `mcquest_progress` | `player`, `quest_id`, `scope` | `period`, `status`, `progress`, `attempts`, `successes`, `deadline` |
+| `mcquest_places` | `quest_id`, `scope` | `taken`, how many places of a limited quest are gone |
+| `mcquest_winners` | `quest_id`, `scope`, `player` | Who has a place |
+
 ### Central Brain
 
 | Table | Key | Notes |

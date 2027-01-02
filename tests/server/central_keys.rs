@@ -28,14 +28,18 @@ async fn guards_every_family_and_needs_no_master_key() {
         "/api/mcbackpack",
         "/api/mcachievement",
         "/api/mcparty",
+        "/api/mcquest",
         "/api/mclibs",
     ];
-    let server = TestServer::with(&[]).await;
-    for family in families {
-        let path = format!("{family}/unknown");
-        server.get(&path).expect_error(401, "invalid_server_token").await;
-        server.get(&path).bearer("wrong-key-of-length").expect_error(401, "invalid_server_token").await;
-        server.get(&path).with_master_key().expect_error(404, "route_not_found").await;
+    // Each family costs two of the 30 refusals a caller has in a minute, so one server takes only so many.
+    for some in families.chunks(10) {
+        let server = TestServer::with(&[]).await;
+        for family in some {
+            let path = format!("{family}/unknown");
+            server.get(&path).expect_error(401, "invalid_server_token").await;
+            server.get(&path).bearer("wrong-key-of-length").expect_error(401, "invalid_server_token").await;
+            server.get(&path).with_master_key().expect_error(404, "route_not_found").await;
+        }
     }
     let server = TestServer::with(&[("MCCENTRAL_SERVER_API_KEY", "")]).await;
     server.get(REALM).with_master_key().expect_error(401, "invalid_server_token").await;
