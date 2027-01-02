@@ -9,7 +9,7 @@ updated: 2027-01-02
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.15.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.16.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
@@ -29,6 +29,7 @@ updated: 2027-01-02
 
 ## Last Change
 
+- [[2027-01-02-plugin-statistics|2027-01-02 Plugin Statistics]]
 - [[2027-01-02-membership-history|2027-01-02 Membership History]]
 - [[2027-01-02-mcquest-clears|2027-01-02 MCQuest Clears]]
 - [[2027-01-02-mcstory-delete|2027-01-02 MCStory Delete and Rename]]
