@@ -302,6 +302,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 |---|---|---|
 | `mcstory_stories` | `id`, a UUID | A story about the world has no account |
 | `mcstory_achievements` | (`account_type`, `account_uuid`, `achievement_key`) | |
+| `mcstory_achievement_types` | `achievement_key` | The title and description of a key, set by its first award |
 
 ### Shared by the Universe Plugins
 
@@ -421,6 +422,7 @@ on all four.
 | `042` | Titles of MCMembership, which a membership names by id. The membership rows of before are dropped |
 | `043` | Definitions of MCAchievement, and progress per scope. Progress stored before is dropped |
 | `044` | Display name of an MCPass pass |
+| `045` | Achievement titles of MCStory, one row per key |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

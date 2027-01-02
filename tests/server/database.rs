@@ -179,6 +179,20 @@ mod data_moves {
     }
 
     #[tokio::test]
+    async fn achievement_titles_move_to_one_row_per_key() {
+        on_each(
+            "041-plugin-log",
+            &["insert into mcstory_achievements \
+               (account_type, account_uuid, achievement_key, title, description, source, awarded_at) \
+               values ('player', 'p1', 'gatebreaker', 'G', 'g', 'minecraft', '2026-01-01 00:00:00'), \
+                      ('clan', 'p1', 'gatebreaker', 'G', 'g', 'minecraft', '2026-01-02 00:00:00')"],
+            "select achievement_key, title, description from mcstory_achievement_types",
+            json!([{ "achievement_key": "gatebreaker", "title": "G", "description": "g" }]),
+        )
+        .await;
+    }
+
+    #[tokio::test]
     async fn equipped_skills_survive_the_wider_column() {
         on_each(
             "016-world-bundles",

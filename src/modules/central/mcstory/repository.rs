@@ -44,8 +44,10 @@ pub struct NewAchievement {
 }
 
 const STORY: &str = "select id, title, content, account_uuid, source, created_at, account_type from mcstory_stories";
+/// Each award with the title and description of its key.
 const ACHIEVEMENT: &str = "select account_type, account_uuid, achievement_key, title, description, source, awarded_at \
-                           from mcstory_achievements where account_type = ? and account_uuid = ?";
+                           from mcstory_achievements join mcstory_achievement_types using (achievement_key) \
+                           where account_type = ? and account_uuid = ?";
 
 /// Whether the id was free.
 pub async fn add_story(db: &Db, id: &str, story: &NewStory, at: Timestamp) -> Result<bool, Error> {
@@ -88,7 +90,7 @@ fn of(query: Sql, account: &AccountKey) -> Sql {
     query.bind(&account.account_type).bind(&account.account_uuid)
 }
 
-/// Whether the award was new. The first one stays.
+/// Whether the award was new. The first one stays, and the first title and description of a key.
 pub async fn award(
     db: &Db,
     account: &AccountKey,
@@ -96,12 +98,15 @@ pub async fn award(
     new: &NewAchievement,
     at: Timestamp,
 ) -> Result<bool, Error> {
+    let definition = insert("mcstory_achievement_types")
+        .set("achievement_key", key)
+        .set("title", &new.title)
+        .set("description", &new.description);
+    db.insert_if_new(definition).await?;
     let row = insert("mcstory_achievements")
         .set("account_type", &account.account_type)
         .set("account_uuid", &account.account_uuid)
         .set("achievement_key", key)
-        .set("title", &new.title)
-        .set("description", &new.description)
         .set("source", &new.source)
         .set("awarded_at", at);
     db.insert_if_new(row).await
@@ -114,4 +119,28 @@ pub async fn achievement(db: &Db, account: &AccountKey, key: &str) -> Result<Ach
 /// The achievements of an account, the oldest first.
 pub async fn achievements(db: &Db, account: &AccountKey) -> Result<Vec<Achievement>, Error> {
     db.fetch_all(of(sql(ACHIEVEMENT), account).push(" order by awarded_at, achievement_key")).await
+}
+
+/// Whether there was a story to delete.
+pub async fn delete_story(db: &Db, id: &str) -> Result<bool, Error> {
+    Ok(db.execute(sql("delete from mcstory_stories where id = ?").bind(id)).await? > 0)
+}
+
+/// Deletes an achievement with every award of it. Whether there was one.
+pub async fn delete_achievement(db: &Db, key: &str) -> Result<bool, Error> {
+    db.execute(sql("delete from mcstory_achievements where achievement_key = ?").bind(key)).await?;
+    Ok(db.execute(sql("delete from mcstory_achievement_types where achievement_key = ?").bind(key)).await? > 0)
+}
+
+/// Renames an achievement for every holder. Without a description the old one stays.
+/// Whether there was one.
+pub async fn retitle_achievement(db: &Db, key: &str, title: &str, description: Option<&str>) -> Result<bool, Error> {
+    let found = sql("select achievement_key from mcstory_achievement_types where achievement_key = ?").bind(key);
+    if db.fetch_optional::<serde_json::Value>(found).await?.is_none() {
+        return Ok(false);
+    }
+    let change = update("mcstory_achievement_types", sql("achievement_key = ?").bind(key))
+        .set("title", title)
+        .set_some("description", description);
+    db.execute(change).await.map(|_| true)
 }

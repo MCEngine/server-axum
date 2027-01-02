@@ -266,7 +266,10 @@ An achievement key has up to 64 lower case letters, digits and underscores, and 
 | `GET` | `/stories/{id}` | | `{story}`; `404 story_not_found` |
 | `PUT` | `/stories/{id}` | `{title, content, account_type, account_uuid, source}`, the same rules as `POST` | `{story}` with its id and `created_at` kept; `404 story_not_found`, an update never creates |
 | `GET` | `/accounts/{type}/{uuid}/stories` | `?limit` | `{stories}` about that account, newest first |
-| `PUT` | `/accounts/{type}/{uuid}/achievements/{key}` | `{title, description, source}` | `201 {awarded: true, achievement}`; a repeat is `200 {awarded: false, achievement}` with the first award unchanged |
+| `DELETE` | `/stories/{id}` | | `204`; `404 story_not_found` |
+| `PUT` | `/accounts/{type}/{uuid}/achievements/{key}` | `{title, description, source}` | `201 {awarded: true, achievement}`; a repeat is `200 {awarded: false, achievement}` with the first award unchanged. A key keeps the title and description of its first award |
+| `PUT` | `/achievements/{key}` | `{title, description?}` | `204`, renamed for every holder; `404 achievement_not_found` |
+| `DELETE` | `/achievements/{key}` | | `204`, with every award of it; `404 achievement_not_found` |
 | `GET` | `/accounts/{type}/{uuid}/achievements` | | `{achievements}`, oldest first |
 
 ## MCMultiverse and MCRealm

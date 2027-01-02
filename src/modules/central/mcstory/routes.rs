@@ -1,4 +1,4 @@
-//! `/api/mcstory/stories`, and `/api/mcstory/accounts/{accountType}/{accountUuid}`.
+//! `/api/mcstory/stories`, `/api/mcstory/achievements`, and `/api/mcstory/accounts/{accountType}/{accountUuid}`.
 
 use std::sync::LazyLock;
 
@@ -21,7 +21,8 @@ static ACHIEVEMENT_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[a-z0-9]
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/stories", get(newest).post(add))
-        .route("/stories/{id}", get(read).put(edit))
+        .route("/stories/{id}", get(read).put(edit).delete(remove_story))
+        .route("/achievements/{key}", put(retitle).delete(remove_achievement))
         .route("/accounts/{account_type}/{account_uuid}/stories", get(newest_of_account))
         .route("/accounts/{account_type}/{account_uuid}/achievements", get(achievements))
         .route("/accounts/{account_type}/{account_uuid}/achievements/{key}", put(award))
@@ -114,9 +115,7 @@ async fn award(
     body: JsonBody,
 ) -> Result<(StatusCode, Json<Value>)> {
     let account = AccountKey::from_path(&account_type, &account_uuid)?;
-    if !ACHIEVEMENT_KEY.is_match(&key) {
-        return Err(Error::bad_request("invalid_achievement_key", "key is not an achievement key."));
-    }
+    check_key(&key)?;
     let mut fields = body.fields();
     let new = NewAchievement {
         title: title(&mut fields),
@@ -125,21 +124,48 @@ async fn award(
     };
     fields.finish()?;
 
-    let now = app.now();
-    if !repository::award(&app.db, &account, &key, &new, now).await? {
-        let held = repository::achievement(&app.db, &account, &key).await?;
-        return Ok((StatusCode::OK, Json(json!({ "awarded": false, "achievement": held }))));
+    let awarded = repository::award(&app.db, &account, &key, &new, app.now()).await?;
+    let held = repository::achievement(&app.db, &account, &key).await?;
+    let status = if awarded { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((status, Json(json!({ "awarded": awarded, "achievement": held }))))
+}
+
+fn check_key(key: &str) -> Result<()> {
+    if !ACHIEVEMENT_KEY.is_match(key) {
+        return Err(Error::bad_request("invalid_achievement_key", "key is not an achievement key."));
     }
-    let view = json!({
-        "title": new.title,
-        "description": new.description,
-        "source": new.source,
-        "account_type": account.account_type,
-        "account_uuid": account.account_uuid,
-        "achievement_key": key,
-        "awarded_at": now,
-    });
-    Ok((StatusCode::CREATED, Json(json!({ "awarded": true, "achievement": view }))))
+    Ok(())
+}
+
+fn no_achievement() -> Error {
+    Error::not_found("achievement_not_found", "No achievement has this key.")
+}
+
+async fn remove_story(State(app): State<AppState>, Params(id): Params<String>) -> Result<StatusCode> {
+    if !repository::delete_story(&app.db, &uuid_param("id", &id)?).await? {
+        return Err(Error::not_found("story_not_found", "No story with this id is archived."));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_achievement(State(app): State<AppState>, Params(key): Params<String>) -> Result<StatusCode> {
+    check_key(&key)?;
+    if !repository::delete_achievement(&app.db, &key).await? {
+        return Err(no_achievement());
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn retitle(State(app): State<AppState>, Params(key): Params<String>, body: JsonBody) -> Result<StatusCode> {
+    check_key(&key)?;
+    let mut fields = body.fields();
+    let title = title(&mut fields);
+    let description = fields.text("description").trim().min(1).max(2000).optional();
+    fields.finish()?;
+    if !repository::retitle_achievement(&app.db, &key, &title, description.as_deref()).await? {
+        return Err(no_achievement());
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn achievements(State(app): State<AppState>, account: AccountKey) -> Result<Json<Value>> {
