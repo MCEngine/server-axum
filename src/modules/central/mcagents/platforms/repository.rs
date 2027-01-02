@@ -86,18 +86,8 @@ pub async fn models(db: &Db, platform_id: i64) -> Result<Vec<Model>, db::Error> 
     db.fetch_all(sql(MODEL).push(" where platform_id = ? order by model_id").bind(platform_id)).await
 }
 
-/// Removes a model with the choices of it, unless a saved conversation names it. Answers whether it did.
+/// Takes a model off the list. An account that chose it keeps it. Answers whether it was there.
 pub async fn remove_model(db: &Db, platform_id: i64, model_id: &str) -> Result<bool, db::Error> {
-    let named = |statement: &str| sql(statement).bind(platform_id).bind(model_id);
-    let tx = db.begin().await?;
-    let unused = named(
-        "delete from mcagents_models where platform_id = ? and model_id = ? and not exists \
-        (select 1 from mcagents_logs where platform_id = ? and model_id = ?)",
-    );
-    if tx.execute(unused.bind(platform_id).bind(model_id)).await? == 0 {
-        return Ok(false);
-    }
-    tx.execute(named("delete from mcagents_sessions where platform_id = ? and model_id = ?")).await?;
-    tx.commit().await?;
-    Ok(true)
+    let delete = sql("delete from mcagents_models where platform_id = ? and model_id = ?");
+    Ok(db.execute(delete.bind(platform_id).bind(model_id)).await? > 0)
 }

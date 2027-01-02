@@ -277,10 +277,9 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcagents_platforms` | counted `id` | `display_name` unique |
 | `mcagents_models` | (`platform_id`, `model_id`) | Goes with the platform |
 | `mcagents_accounts` | (`account_type`, `account_uuid`, `platform_id`) | Goes with the platform. `token` was encrypted by the plugin |
-| `mcagents_sessions` | (`account_type`, `account_uuid`) | The selected model |
+| `mcagents_modalities` | (`account_type`, `account_uuid`, `modality`) | The model for a kind of AI work and whether it is on, `null` where nothing was chosen |
 | `mcagents_modes` | (`account_type`, `account_uuid`) | How often the account is asked before a tool runs |
 | `mcagents_limits` | (`account_type`, `account_uuid`, `limit_name`) | How many slave agents and rounds it allows |
-| `mcagents_logs` | counted `id` | Conversations |
 | `mcagents_prompts` | (`account_type`, `account_uuid`, `prompt_id`) | Saved prompts and the tools they may use |
 
 ### MCMembership, MCAgentsChat, MCPackage, MCLog and MCLibs
@@ -436,6 +435,7 @@ on all four.
 | `043` | Definitions of MCAchievement, and progress per scope. Progress stored before is dropped |
 | `044` | Display name of an MCPass pass |
 | `045` | Achievement titles of MCStory, one row per key |
+| `054` | A model and a switch for each kind of AI work of MCAgents. The selected models and the conversations of before are dropped |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.
