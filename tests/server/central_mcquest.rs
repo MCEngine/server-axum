@@ -27,7 +27,7 @@ every_database! {
 
         let path = format!("/api/mcquest/players/{STEVE}/progress");
         let mut row = json!({ "scope": "", "period": "2027-01-02", "status": "ACTIVE", "count": 1,
-            "attempts": 1, "successes": 0, "deadline": 1_800_000_000_000_i64 });
+            "attempts": 1, "successes": 0, "deadline": 1_800_000_000_000_i64, "startedAt": 1_700_000_000_000_i64 });
         server.put(&format!("{path}/zombies")).with_master_key().json(row.clone()).expect(204).await;
         server.put(&format!("{path}/zombies")).with_master_key().json(row.clone()).expect(204).await;
         row["questId"] = json!("zombies");
@@ -37,6 +37,15 @@ every_database! {
         server.delete(QUEST).with_master_key().expect(204).await;
         server.delete(QUEST).with_master_key().expect(404).await;
         assert_eq!(server.get(&path).with_master_key().expect(200).await["rows"], json!([]));
+    }
+
+    async fn keeps_every_clear(server: TestServer) {
+        // No period, as a quest that never resets sends it.
+        let clear = json!({ "scope": "", "period": "", "startedAt": 1, "endedAt": 2 });
+        let path = format!("/api/mcquest/players/{STEVE}/clears/zombies");
+        server.post(&path).with_master_key().json(clear.clone()).expect(204).await;
+        server.post(&path).with_master_key().json(clear).expect(204).await;
+        server.post(&path).with_master_key().json(json!({ "scope": "" })).expect(400).await;
     }
 
     async fn gives_only_so_many_places(server: TestServer) {

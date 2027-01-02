@@ -374,7 +374,8 @@ here belong to MCMultiverse and MCRealm.
 | Table | Key | Notes |
 |---|---|---|
 | `mcquest_quests` | `quest_id` | `definition`, JSON only the plugin reads |
-| `mcquest_progress` | `player`, `quest_id`, `scope` | `period`, `status`, `progress`, `attempts`, `successes`, `deadline` |
+| `mcquest_progress` | `player`, `quest_id`, `scope` | `period`, `status`, `progress`, `attempts`, `successes`, `deadline`, `started_at` |
+| `mcquest_clears` | `player`, `quest_id`, `scope`, `ended_at`, `id` | `period`, `started_at`; one row per clear, never deleted |
 | `mcquest_places` | `quest_id`, `scope` | `taken`, how many places of a limited quest are gone |
 | `mcquest_winners` | `quest_id`, `scope`, `player` | Who has a place |
 

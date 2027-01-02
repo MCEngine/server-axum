@@ -25,6 +25,17 @@ pub struct Progress {
     pub attempts: i64,
     pub successes: i64,
     pub deadline: i64,
+    pub started_at: i64,
+}
+
+/// One clear of a quest. Nothing deletes it, also not the quest.
+#[derive(Debug)]
+pub struct Clear {
+    pub quest_id: String,
+    pub scope: String,
+    pub period: String,
+    pub started_at: i64,
+    pub ended_at: i64,
 }
 
 pub async fn quests(db: &Db) -> Result<Vec<Quest>, Error> {
@@ -50,7 +61,7 @@ pub async fn delete_quest(db: &Db, id: &str) -> Result<bool, Error> {
 }
 
 pub async fn progress(db: &Db, player: &str) -> Result<Vec<Progress>, Error> {
-    let query = sql("select quest_id, scope, period, status, progress, attempts, successes, deadline \
+    let query = sql("select quest_id, scope, period, status, progress, attempts, successes, deadline, started_at \
          from mcquest_progress where player = ?");
     db.fetch_all(query.bind(player)).await
 }
@@ -68,9 +79,24 @@ pub async fn save_progress(db: &Db, player: &str, row: Progress) -> Result<(), E
         .set("progress", row.progress)
         .set("attempts", row.attempts)
         .set("successes", row.successes)
-        .set("deadline", row.deadline);
+        .set("deadline", row.deadline)
+        .set("started_at", row.started_at);
     tx.execute(new).await?;
     tx.commit().await
+}
+
+pub async fn record_clear(db: &Db, player: &str, clear: Clear) -> Result<(), Error> {
+    let row = insert("mcquest_clears")
+        .set("player", player)
+        .set("quest_id", clear.quest_id)
+        .set("scope", clear.scope)
+        .set("period", clear.period)
+        .set("started_at", clear.started_at)
+        .set("ended_at", clear.ended_at)
+        // Two clears may fall in one millisecond.
+        .set("id", uuid::Uuid::new_v4().to_string());
+    db.execute(row).await?;
+    Ok(())
 }
 
 /// Takes one of `max` places. A player who has one keeps it.
