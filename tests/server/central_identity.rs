@@ -2,7 +2,6 @@
 
 use futures_util::future::join_all;
 use serde_json::{Value, json};
-use server_axum::db::sql;
 
 use crate::support::database::every_database;
 use crate::support::server::TestServer;
@@ -182,14 +181,20 @@ every_database! {
         assert_eq!(get(&server, &warrior).await, json!({ "level": 5, "exp": 1 }));
     }
 
-    async fn records_a_profession_log(server: TestServer) {
-        let log = json!({ "playerUuid": PLAYER, "professionCode": "warrior", "actionType": "EQUIP" });
-        post(&server, "/v1/profession-logs", log).await;
-        let rows = sql("select id, player_uuid, profession_code, action_type from mcidentity_profession_logs");
-        let rows: Vec<Value> = server.state.db.fetch_all(rows).await.unwrap();
-        assert_eq!(rows, [json!({
-            "id": 1, "player_uuid": PLAYER, "profession_code": "warrior", "action_type": "EQUIP",
-        })]);
+    async fn keeps_the_wear_history_and_its_play_time(server: TestServer) {
+        let wear = |code: Value| json!({ "playerUuid": PLAYER, "professionCode": code, "cause": "SELF" });
+        let send = |body: Value| server.post("/v1/profession-wears").with_master_key().json(body);
+        assert_eq!(send(wear(json!("warrior"))).expect(200).await, json!({ "changed": true }));
+        assert_eq!(send(wear(json!("warrior"))).expect(200).await, json!({ "changed": false }));
+        post(&server, "/v1/profession-wears/time", json!({ "playerUuid": PLAYER, "seconds": 60 })).await;
+        assert_eq!(send(wear(Value::Null)).expect(200).await, json!({ "changed": true }));
+
+        let total = json!([{ "professionCode": "warrior", "wearers": 1, "times": 1, "playedSeconds": 60 }]);
+        assert_eq!(get(&server, "/v1/profession-wears/totals").await, total);
+        assert_eq!(get(&server, &format!("/v1/profession-wears/totals?player={PLAYER}")).await, total);
+        let wears = get(&server, "/v1/profession-wears?profession=warrior").await;
+        assert_eq!(wears[0]["removedCause"], json!("SELF"));
+        assert_eq!(wears[0]["playedSeconds"], json!(60));
     }
 
     async fn keeps_the_skill_catalogue_and_the_slots_of_a_player(server: TestServer) {

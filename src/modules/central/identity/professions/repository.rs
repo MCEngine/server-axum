@@ -1,8 +1,10 @@
 //! Every statement about professions.
 
+use std::collections::{BTreeMap, HashSet};
+
 use serde::{Deserialize, Serialize};
 
-use crate::db::{Db, Error, insert, sql, update};
+use crate::db::{Db, Error, Sql, insert, sql, update};
 use crate::util::clock::Timestamp;
 
 #[derive(Deserialize)]
@@ -91,11 +93,108 @@ pub async fn replace_progress(
     Ok(db.execute(change).await? > 0)
 }
 
-pub async fn log(db: &Db, player: &str, code: &str, action: &str, at: Timestamp) -> Result<(), Error> {
-    let row = insert("mcidentity_profession_logs")
-        .set("player_uuid", player)
-        .set("profession_code", code)
-        .set("action_type", action)
-        .set("created_at", at);
-    db.execute(row).await.map(drop)
+/// One time a player wore a profession.
+#[derive(Deserialize)]
+pub struct Wear {
+    pub player_uuid: String,
+    pub profession_code: String,
+    pub worn_at: i64,
+    pub worn_cause: String,
+    pub removed_at: Option<i64>,
+    pub removed_cause: Option<String>,
+    pub replaced_by: Option<String>,
+    pub played_seconds: i64,
+}
+
+/// How much a profession has been worn.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Total {
+    pub profession_code: String,
+    pub wearers: i64,
+    pub times: i64,
+    pub played_seconds: i64,
+}
+
+fn open(player: &str) -> Sql {
+    sql("player_uuid = ? and removed_at is null").bind(player)
+}
+
+/// Ends the wear of another profession and starts one of this, and says whether anything changed.
+pub async fn record(db: &Db, player: &str, code: Option<&str>, cause: &str, at: Timestamp) -> Result<bool, Error> {
+    #[derive(Deserialize)]
+    struct Open {
+        profession_code: String,
+    }
+    let query = sql("select profession_code from mcidentity_profession_wears \
+                     where player_uuid = ? and removed_at is null")
+    .bind(player);
+    let worn = db.fetch_optional::<Open>(query).await?.map(|row| row.profession_code);
+    if worn.as_deref() == code {
+        return Ok(false);
+    }
+    if worn.is_some() {
+        let end = update("mcidentity_profession_wears", open(player))
+            .set("removed_at", at.millis())
+            .set("removed_cause", cause)
+            .set("replaced_by", code.map(str::to_owned));
+        db.execute(end).await?;
+    }
+    if let Some(code) = code {
+        let row = insert("mcidentity_profession_wears")
+            .set("player_uuid", player)
+            .set("profession_code", code)
+            .set("worn_at", at.millis())
+            .set("worn_cause", cause);
+        db.execute(row).await?;
+    }
+    Ok(true)
+}
+
+pub async fn add_time(db: &Db, player: &str, seconds: i64) -> Result<(), Error> {
+    let change = update("mcidentity_profession_wears", open(player))
+        .set_to("played_seconds", sql("played_seconds + ?").bind(seconds));
+    db.execute(change).await.map(drop)
+}
+
+/// Totals per profession, the most played first, of one player or of all.
+// shortcut: added up here, because a sum has another type on every provider; move it into SQL
+// when a server holds very many wears.
+pub async fn totals(db: &Db, player: Option<&str>) -> Result<Vec<Total>, Error> {
+    #[derive(Deserialize)]
+    struct Row {
+        profession_code: String,
+        player_uuid: String,
+        played_seconds: i64,
+    }
+    let mut query = sql("select profession_code, player_uuid, played_seconds from mcidentity_profession_wears");
+    if let Some(player) = player {
+        query = query.push(" where player_uuid = ?").bind(player);
+    }
+    let mut sums: BTreeMap<String, (HashSet<String>, i64, i64)> = BTreeMap::new();
+    for row in db.fetch_all::<Row>(query).await? {
+        let (wearers, times, seconds) = sums.entry(row.profession_code).or_default();
+        wearers.insert(row.player_uuid);
+        *times += 1;
+        *seconds += row.played_seconds;
+    }
+    let mut totals: Vec<Total> = sums
+        .into_iter()
+        .map(|(profession_code, (wearers, times, played_seconds))| Total {
+            profession_code,
+            wearers: wearers.len() as i64,
+            times,
+            played_seconds,
+        })
+        .collect();
+    totals.sort_by_key(|a| std::cmp::Reverse((a.played_seconds, a.times)));
+    Ok(totals)
+}
+
+/// The newest wears of a profession.
+pub async fn newest(db: &Db, code: &str, limit: i64) -> Result<Vec<Wear>, Error> {
+    let query = sql("select player_uuid, profession_code, worn_at, worn_cause, removed_at, removed_cause, \
+                     replaced_by, played_seconds from mcidentity_profession_wears \
+                     where profession_code = ? order by worn_at desc, id desc limit ?");
+    db.fetch_all(query.bind(code).bind(limit)).await
 }

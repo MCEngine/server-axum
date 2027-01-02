@@ -251,7 +251,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `mcidentity_player_stats` | `player_uuid` | `stat_points` and the nine stats |
 | `mcidentity_player_professions` | `player_uuid` | `profession_code`, the one profession the player wears |
 | `mcidentity_player_profession_progress` | (`player_uuid`, `profession_code`) | `level` and `exp`, kept while another profession is worn |
-| `mcidentity_profession_logs` | counted `id` | `player_uuid`, `profession_code`, `action_type` |
+| `mcidentity_profession_wears` | counted `id` | `player_uuid`, `profession_code`, `worn_at`, `removed_at`, causes, `played_seconds` |
 | `mcidentity_skills`, `mcidentity_runes` | `system_code` | What the add-ons offer |
 | `mcidentity_equipped_skills`, `mcidentity_equipped_runes` | (`player_uuid`, `slot`) | `item_code` holds a whole serialized item for a skill (long text), or the code of a rune. `skill_code` of a skill is unique for each player. No reference to the player, because an add-on may write first |
 | `mcidentity_cosmetics` | `player_uuid` | `skin` and `aura` |

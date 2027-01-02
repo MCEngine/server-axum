@@ -1,4 +1,4 @@
-//! `/v1/professions`, `/v1/profession-logs` and the professions of a player.
+//! `/v1/professions`, `/v1/profession-wears` and the professions of a player.
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -7,16 +7,18 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::super::{code, code_param};
-use super::repository::{self, Profession, Progress};
+use super::repository::{self, Profession, Progress, Wear};
 use crate::error::{Error, Result};
-use crate::http::{Fields, JsonBody, Params};
+use crate::http::{Fields, JsonBody, Params, Query};
 use crate::modules::central::http::{uuid, uuid_param};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/professions", get(list).post(add))
-        .route("/profession-logs", post(log))
+        .route("/profession-wears", get(wears).post(record))
+        .route("/profession-wears/time", post(add_time))
+        .route("/profession-wears/totals", get(totals))
         .route("/players/{uuid}/profession", get(worn).put(wear))
         .route("/players/{uuid}/professions/{code}/progress", get(progress).put(save_progress))
 }
@@ -91,12 +93,42 @@ async fn save_progress(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn log(State(app): State<AppState>, body: JsonBody) -> Result<StatusCode> {
+async fn record(State(app): State<AppState>, body: JsonBody) -> Result<Json<Value>> {
     let mut fields = body.fields();
     let player = uuid(fields.text("playerUuid")).required();
-    let code = code(fields.text("professionCode")).required();
-    let action = fields.text("actionType").min(1).max(50).required();
+    let code = code(fields.text("professionCode")).nullish();
+    let cause = fields.text("cause").min(1).max(16).required();
     fields.finish()?;
-    repository::log(&app.db, &player, &code, &action, app.now()).await?;
+    let changed = repository::record(&app.db, &player, code.as_deref(), &cause, app.now()).await?;
+    Ok(Json(json!({ "changed": changed })))
+}
+
+async fn add_time(State(app): State<AppState>, body: JsonBody) -> Result<StatusCode> {
+    let mut fields = body.fields();
+    let player = uuid(fields.text("playerUuid")).required();
+    let seconds = fields.int("seconds").min(1).required();
+    fields.finish()?;
+    repository::add_time(&app.db, &player, seconds).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn totals(State(app): State<AppState>, query: Query) -> Result<Json<Value>> {
+    let player = query.text("player").map(|uuid| uuid_param("player", uuid)).transpose()?;
+    Ok(Json(json!(repository::totals(&app.db, player.as_deref()).await?)))
+}
+
+async fn wears(State(app): State<AppState>, query: Query) -> Result<Json<Value>> {
+    let code = code_param(query.text("profession").unwrap_or_default())?;
+    let mut fields = query.fields();
+    let limit = fields.query_int("limit").min(1).max(100).default(10);
+    fields.finish()?;
+    let view = |wear: Wear| {
+        json!({
+            "playerUuid": wear.player_uuid, "professionCode": wear.profession_code,
+            "wornAt": wear.worn_at, "wornCause": wear.worn_cause,
+            "removedAt": wear.removed_at, "removedCause": wear.removed_cause,
+            "replacedBy": wear.replaced_by, "playedSeconds": wear.played_seconds,
+        })
+    };
+    Ok(Json(repository::newest(&app.db, &code, limit).await?.into_iter().map(view).collect()))
 }
