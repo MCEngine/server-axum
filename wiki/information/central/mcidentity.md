@@ -33,7 +33,7 @@ path; MCIdentityProfessions sends the UUID of the key for professions and their 
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
 | `DELETE` | `/v1/runes/{code}` | | Empties the slots that hold it; `404` `rune_not_found` |
 | `GET` | `/v1/identities/{uuid}/skills`, `/v1/identities/{uuid}/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
-| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem, skill_code?, expect_empty?}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the [body](../../central-api.md#bodies). `409 already_equipped` when another slot holds the skill with that `skill_code` |
+| `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem, skill_code?, expect_empty?}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the [body](../central-api.md#bodies). `409 already_equipped` when another slot holds the skill with that `skill_code` |
 | `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode, expect_empty?}`, `null` clears | At most 255 characters |
 | `GET` | `/v1/identities/{uuid}/cosmetics` | | `{skin, aura}`, both `null` when nothing is saved |
 | `PUT` | `/v1/identities/{uuid}/cosmetics` | `{skin}` and/or `{aura}` | A field left out is kept; a field sent as `null` is cleared |
