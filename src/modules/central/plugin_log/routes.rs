@@ -5,7 +5,7 @@ use axum::routing::post;
 use axum::{Extension, Json, Router};
 use serde_json::{Value, json};
 
-use super::{fields, repository};
+use super::{fields, repository, statistics};
 use crate::error::Result;
 use crate::http::JsonBody;
 use crate::modules::central::keys::CentralCaller;
@@ -19,6 +19,7 @@ pub fn routes() -> Router<AppState> {
         .route("/log/record", post(record))
         .route("/log/entries", post(entries))
         .route("/log/prune", post(prune))
+        .route("/log/statistics", post(read_statistics))
 }
 
 async fn record(
@@ -40,6 +41,15 @@ async fn entries(State(app): State<AppState>, body: JsonBody) -> Result<Json<Val
     fields.strict();
     fields.finish()?;
     Ok(Json(json!({ "entries": repository::entries(&app.db, query).await? })))
+}
+
+/// The ready sums, which cost the same however much was recorded.
+async fn read_statistics(State(app): State<AppState>, body: JsonBody) -> Result<Json<Value>> {
+    let mut fields = body.fields();
+    let query = fields::statistics(&mut fields);
+    fields.strict();
+    fields.finish()?;
+    Ok(Json(json!({ "rows": statistics::find(&app.db, query).await? })))
 }
 
 /// Deletes what is older than the caller keeps, a part at a time.

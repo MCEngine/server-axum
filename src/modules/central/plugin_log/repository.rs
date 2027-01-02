@@ -1,9 +1,12 @@
 //! Every statement about the log. An entry has an id from where it happened, so a batch that
 //! arrives twice changes nothing.
 
+use std::collections::HashSet;
+
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::statistics;
 use crate::db::{Db, Error, insert, sql};
 use crate::util::clock::Timestamp;
 
@@ -28,6 +31,19 @@ pub struct NewEntry {
     pub correlation_id: Option<String>,
     /// A JSON object of texts.
     pub attributes: String,
+    /// The day it counts for, `2027-01-02` in the time zone of the owner.
+    pub day: String,
+    /// What it was about, such as a title; empty for nothing.
+    pub subject: String,
+    /// How much it was about, such as money. It is below zero for what was taken.
+    pub amount: f64,
+    /// Whether it happened, and was not only tried.
+    pub is_done: bool,
+}
+
+#[derive(Deserialize)]
+struct IdRow {
+    id: String,
 }
 
 /// What one start of one server recorded.
@@ -39,6 +55,7 @@ pub struct Batch {
 
 pub async fn store(db: &Db, batch: &Batch, at: Timestamp) -> Result<(), Error> {
     let tx = db.begin().await?;
+    let known = known(&tx, &batch.entries).await?;
     for entry in &batch.entries {
         let row = insert("plugin_log")
             .set("id", &entry.id)
@@ -61,7 +78,15 @@ pub async fn store(db: &Db, batch: &Batch, at: Timestamp) -> Result<(), Error> {
             .set("attributes", &entry.attributes);
         tx.execute(row.or_ignore(&["id"])).await?;
     }
+    statistics::add(&tx, batch.entries.iter().filter(|entry| !known.contains(&entry.id))).await?;
     tx.commit().await
+}
+
+/// The entries that are there already, which must not count twice.
+async fn known(db: &Db, entries: &[NewEntry]) -> Result<HashSet<String>, Error> {
+    let ids = entries.iter().map(|entry| entry.id.as_str());
+    let rows: Vec<IdRow> = db.fetch_all(sql("select id from plugin_log where id in ").push_list(ids)).await?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
 }
 
 /// The last row of the page before.
@@ -125,12 +150,8 @@ fn with_attributes(mut row: Value) -> Result<Value, Error> {
 
 /// Deletes at most `limit` entries that are older than `before`, and answers how many there were.
 pub async fn prune(db: &Db, is_audit: bool, before: i64, limit: i64) -> Result<u64, Error> {
-    #[derive(Deserialize)]
-    struct Row {
-        id: String,
-    }
     let old = sql("select id from plugin_log where is_audit = ? and occurred_at < ? order by occurred_at, id limit ?");
-    let ids: Vec<Row> = db.fetch_all(old.bind(is_audit).bind(before).bind(limit)).await?;
+    let ids: Vec<IdRow> = db.fetch_all(old.bind(is_audit).bind(before).bind(limit)).await?;
     if ids.is_empty() {
         return Ok(0);
     }

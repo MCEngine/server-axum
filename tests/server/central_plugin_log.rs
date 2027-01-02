@@ -9,6 +9,7 @@ use crate::support::server::TestServer;
 const NOW: i64 = 1_767_225_600_000;
 const DAY: i64 = 86_400_000;
 const RECORD: &str = "/api/mclibs/log/record";
+const STATISTICS: &str = "/api/mclibs/log/statistics";
 const SERVER: &str = "aaaaaaaa-0000-0000-0000-000000000001";
 const RUN: &str = "cccccccc-0000-0000-0000-000000000003";
 const PLAYER: &str = "11111111-2222-3333-4444-555555555555";
@@ -102,6 +103,63 @@ every_database! {
         assert_eq!(ids(&found(&server, json!({ "audit": true })).await), [id(4)]);
     }
 
+    async fn adds_up_each_entry_once_for_every_question(server: TestServer) {
+        let row = |n: i64, day: &str, subject: &str, amount: f64| {
+            let mut row = entry(n, "MCEconomy", "audit", "info", NOW + n);
+            row["day"] = json!(day);
+            row["subject"] = json!(subject);
+            row["amount"] = json!(amount);
+            row
+        };
+        let mut refused = row(5, "2026-01-02", "coin", 99.0);
+        refused["attributes"]["result"] = json!("refused");
+        let mut of_staff = row(6, "2026-02-01", "gold", 1.0);
+        of_staff["player_id"] = Value::Null;
+        let first = vec![row(1, "2026-01-01", "coin", 10.5), row(2, "2026-01-02", "coin", -4.0)];
+        let all = vec![
+            row(2, "2026-01-02", "coin", -4.0),
+            row(3, "2026-01-02", "gold", 7.0),
+            entry(4, "MCPass", "audit", "info", NOW),
+            refused,
+            of_staff,
+        ];
+        for rows in [first, all] {
+            server.post(RECORD).with_master_key().json(batch(rows)).expect(200).await;
+        }
+        let ask = async |mut body: Value| {
+            body["limit"] = json!(10);
+            server.post(STATISTICS).with_master_key().json(body).expect(200).await["rows"].clone()
+        };
+        let sum = |name: &str, times: i64, given: f64, taken: f64, first: i64, last: i64| {
+            json!({
+                "name": name, "event_type": "wallet.changed", "times": times, "amount_in": given, "amount_out": taken,
+                "first_at": NOW + first, "last_at": NOW + last,
+            })
+        };
+        let plugin = "MCEconomy";
+        assert_eq!(
+            ask(json!({ "plugin": plugin, "buckets": ["2026-01", "2026-02-01"], "group": "type" })).await,
+            json!([sum("wallet.changed", 4, 18.5, 4.0, 1, 6)])
+        );
+        assert_eq!(
+            ask(json!({ "plugin": plugin, "buckets": ["2026"], "group": "player", "by_amount": true })).await,
+            json!([sum(PLAYER, 3, 17.5, 4.0, 1, 3), sum(STAFF, 1, 1.0, 0.0, 6, 6)])
+        );
+        assert_eq!(
+            ask(json!({ "plugin": plugin, "buckets": ["2026-01"], "group": "subject", "player_id": PLAYER })).await,
+            json!([sum("coin", 2, 10.5, 4.0, 1, 2), sum("gold", 1, 7.0, 0.0, 3, 3)])
+        );
+        let days = json!({ "buckets": ["2026-01-02", "2026-01-01"], "group": "bucket", "subject": "coin" });
+        assert_eq!(
+            ask(days).await,
+            json!([sum("2026-01-01", 1, 10.5, 0.0, 1, 1), sum("2026-01-02", 1, 0.0, 4.0, 2, 2)])
+        );
+        // An entry without a day counts for its day in UTC, also after the log is deleted.
+        let body = json!({ "audit": true, "before": NOW + DAY, "limit": 100 });
+        server.post("/api/mclibs/log/prune").with_master_key().json(body).expect(200).await;
+        assert_eq!(ask(json!({ "plugin": "MCPass", "buckets": ["2026-01-01"], "group": "type" })).await[0]["times"], 1);
+    }
+
     async fn a_key_writes_only_for_its_own_servers(server: TestServer) {
         let first = server.issue_central_key("first", &["mclibs"]).await;
         let second = server.issue_central_key("second", &["mclibs"]).await;
@@ -121,6 +179,7 @@ async fn refuses_what_does_not_fit() {
         ("occurred_at", json!(NOW + DAY)),
         ("player_id", json!("Dana")),
         ("attributes", json!({ "text": "a".repeat(501) })),
+        ("day", json!("today")),
     ];
     for (name, value) in wrong {
         let mut row = entry(1, "MCPass", "audit", "info", NOW);
@@ -128,4 +187,8 @@ async fn refuses_what_does_not_fit() {
         server.post(RECORD).with_master_key().json(batch(vec![row])).expect_error(400, "validation_failed").await;
     }
     server.post(RECORD).with_master_key().json(batch(Vec::new())).expect_error(400, "validation_failed").await;
+    for buckets in [json!([]), json!(["week 1"])] {
+        let body = json!({ "buckets": buckets, "group": "type", "limit": 1 });
+        server.post(STATISTICS).with_master_key().json(body).expect_error(400, "validation_failed").await;
+    }
 }

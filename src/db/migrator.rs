@@ -70,6 +70,7 @@ migrations![
     "049-central-mcquest-clears",
     "050-central-identity-keys",
     "051-central-membership-history",
+    "052-central-plugin-statistic",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

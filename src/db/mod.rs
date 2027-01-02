@@ -14,7 +14,7 @@ mod value;
 pub use connection::{Db, Tx};
 pub use migrator::{migrate_to, migrate_to_latest};
 pub use sqlx::Error;
-pub use statement::{Insert, Sql, Statement, Update, insert, sql, update};
+pub use statement::{Insert, Merge, Sql, Statement, Update, insert, sql, update};
 pub use value::Value;
 
 /// Whether a statement failed because another row holds one of its unique values.
