@@ -45,7 +45,7 @@ the central plugin routes.
 | [Environment Variables](wiki/environments/env.md) | Every setting |
 | [Deployment](wiki/environments/deployment.md) | The container, its volume, health checks and proxies |
 | [API Contract](wiki/information/api-contract.md) | Every `/api/v1` route |
-| [Central Plugin API](wiki/information/central-api.md) | Every route the plugins call |
+| [Central Plugin API](wiki/information/central-api.md) | The routes the plugins call, one page per plugin |
 | [Data Model](wiki/information/data-model.md) | Every table |
 | [Artifact Upload](wiki/security/artifact-upload.md) | How uploads are kept safe |
 | [Fetching External Sources](wiki/security/external-fetch.md) | How outgoing requests are kept safe |

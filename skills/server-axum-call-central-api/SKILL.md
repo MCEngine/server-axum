@@ -61,7 +61,7 @@ Bodies are JSON with `Content-Type: application/json`, at most 64 MB. Do not com
 
 In a path, `{type}` is the type of an account, such as `player`: a lower case letter, then up to 49 lower case
 letters, digits or underscores. `{uuid}` is a UUID with hyphens. The field names and answers of each route are in
-`wiki/information/central-api.md` of `https://github.com/MCEngine/server-axum`.
+`wiki/information/central/` of `https://github.com/MCEngine/server-axum`, one page per plugin.
 
 ## Master Key
 
