@@ -10,6 +10,7 @@ updated: 2027-01-02
 
 ## 2027
 
+- 2027-01-02: [[2027-01-02-agent-modalities|Agent Modalities]]
 - 2027-01-02: [[2027-01-02-central-pages|Central API Pages]]
 - 2027-01-02: [[2027-01-02-pass-rewards|Pass Rewards]]
 - 2027-01-02: [[2027-01-02-plugin-statistics|Plugin Statistics]]
