@@ -110,6 +110,7 @@ time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
 | `POST` | `/v1/profession-logs` | `{playerUuid, professionCode, actionType}` | |
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
+| `DELETE` | `/v1/runes/{code}` | | Empties the slots that hold it; `404` `rune_not_found` |
 | `GET` | `/v1/identities/{uuid}/skills`, `/v1/identities/{uuid}/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
 | `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem, skill_code?, expect_empty?}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the [body](#bodies). `409 already_equipped` when another slot holds the skill with that `skill_code` |
 | `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode, expect_empty?}`, `null` clears | At most 255 characters |

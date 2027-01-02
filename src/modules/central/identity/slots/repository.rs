@@ -64,6 +64,18 @@ pub async fn catalogue(db: &Db, kind: SlotKind) -> Result<Vec<CatalogueEntry>, E
     db.fetch_all(sql(format!("select system_code, display_name, item from {table} order by system_code"))).await
 }
 
+/// Deletes a rune from the catalogue and from every slot that holds it. The item of a rune is
+/// its code.
+pub async fn delete_entry(db: &Db, kind: SlotKind, code: &str) -> Result<bool, Error> {
+    let tx = db.begin().await?;
+    let equipped = sql(format!("delete from {} where item_code = ?", kind.equipped_table()));
+    tx.execute(equipped.bind(code)).await?;
+    let entry = sql(format!("delete from {} where system_code = ?", kind.catalogue_table()));
+    let deleted = tx.execute(entry.bind(code)).await? > 0;
+    tx.commit().await?;
+    Ok(deleted)
+}
+
 pub async fn equipped(db: &Db, kind: SlotKind, player: &str) -> Result<Vec<Equipped>, Error> {
     let table = kind.equipped_table();
     // The item of a rune is its code.

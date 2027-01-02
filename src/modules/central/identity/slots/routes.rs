@@ -2,7 +2,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{MethodRouter, get, put};
+use axum::routing::{MethodRouter, delete, get, put};
 use axum::{Json, Router};
 use serde_json::{Map, Value};
 
@@ -20,6 +20,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/skills", catalogue(Skills))
         .route("/runes", catalogue(Runes))
+        .route("/runes/{code}", delete(remove_rune))
         .route("/identities/{uuid}/skills", get(|state, uuid| equipped(Skills, state, uuid)))
         .route("/identities/{uuid}/runes", get(|state, uuid| equipped(Runes, state, uuid)))
         .route("/identities/{uuid}/skills/{slot}", put(equip_skill))
@@ -44,6 +45,13 @@ async fn add(kind: SlotKind, State(app): State<AppState>, body: JsonBody) -> Res
 
 async fn list(kind: SlotKind, State(app): State<AppState>) -> Result<Json<Vec<CatalogueEntry>>> {
     Ok(Json(repository::catalogue(&app.db, kind).await?))
+}
+
+async fn remove_rune(State(app): State<AppState>, Params(code): Params<String>) -> Result<StatusCode> {
+    if !repository::delete_entry(&app.db, SlotKind::Runes, &code).await? {
+        return Err(Error::not_found("rune_not_found", "There is no rune with this code."));
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// What a player has equipped, by the number of the slot.

@@ -10,6 +10,7 @@ updated: 2027-01-02
 
 ## 2027
 
+- 2027-01-02: [[2027-01-02-rune-delete|Rune Delete]]
 - 2027-01-02: [[2027-01-02-achievement-definitions|Achievement Definitions]]
 - 2027-01-02: [[2027-01-02-mcpass-names|MCPass Pass Names]]
 
