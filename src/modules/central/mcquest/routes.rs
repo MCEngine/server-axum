@@ -2,11 +2,11 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
-use super::repository::{self, Progress};
+use super::repository::{self, Clear, Progress};
 use crate::error::{Error, Result};
 use crate::http::{JsonBody, Params, Query, Validated};
 use crate::modules::central::http::{uuid, uuid_param};
@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/quests/{quest}/places", get(places).post(claim_place))
         .route("/players/{player}/progress", get(progress))
         .route("/players/{player}/progress/{quest}", put(save_progress))
+        .route("/players/{player}/clears/{quest}", post(record_clear))
 }
 
 fn quest_id(id: &str) -> Result<&str> {
@@ -78,10 +79,31 @@ async fn save_progress(
     let attempts = fields.int("attempts").min(0).required();
     let successes = fields.int("successes").min(0).required();
     let deadline = fields.int("deadline").min(0).required();
+    // MCQuest before 0.3.0 does not send it.
+    let started_at = fields.int("startedAt").min(0).default(0);
     fields.strict();
     fields.finish()?;
-    let row = Progress { quest_id: quest, scope, period, status, progress, attempts, successes, deadline };
+    let row = Progress { quest_id: quest, scope, period, status, progress, attempts, successes, deadline, started_at };
     repository::save_progress(&app.db, &player, row).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn record_clear(
+    State(app): State<AppState>,
+    Params((player, quest)): Params<(String, String)>,
+    body: JsonBody,
+) -> Result<StatusCode> {
+    let player = uuid_param("player", &player)?;
+    let quest_id = quest_id(&quest)?.to_owned();
+    let mut fields = body.fields();
+    let scope = fields.text("scope").max(MAX_SCOPE).required();
+    let period = fields.text("period").max(MAX_WORD).required();
+    let started_at = fields.int("startedAt").min(0).required();
+    let ended_at = fields.int("endedAt").min(0).required();
+    fields.strict();
+    fields.finish()?;
+    let clear = Clear { quest_id, scope, period, started_at, ended_at };
+    repository::record_clear(&app.db, &player, clear).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
