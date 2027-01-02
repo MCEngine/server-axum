@@ -353,7 +353,7 @@ here belong to MCMultiverse and MCRealm.
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcpass_definitions` | `id`, a text | `head_texture`, and the price of a level: `currency`, `level_cost`, `max_level` |
+| `mcpass_definitions` | `id`, a text | `head_texture`, the display `name` (blank means the id), and the price of a level: `currency`, `level_cost`, `max_level` |
 | `mcpass_items` | (`pass_id`, `page_index`) | Goes with the definition. `contents` is long text |
 | `mcpass_passes` | counted `id` | Unique by account and `mcpass_id`. `is_active`, `points`, `level`, `ends_at`. Goes with the account |
 | `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), `lock_server_id` and `locked_at` for the server that has it open, and an optional owner, who cannot be deleted while the backpack is there |
@@ -420,6 +420,7 @@ on all four.
 | `035` | MCParty |
 | `042` | Titles of MCMembership, which a membership names by id. The membership rows of before are dropped |
 | `043` | Definitions of MCAchievement, and progress per scope. Progress stored before is dropped |
+| `044` | Display name of an MCPass pass |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

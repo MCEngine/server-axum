@@ -63,6 +63,7 @@ migrations![
     "041-plugin-log",
     "042-central-mcmembership-titles",
     "043-central-mcachievement-definitions",
+    "044-central-mcpass-names",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

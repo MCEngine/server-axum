@@ -492,10 +492,11 @@ Under `/api/mcpass`, with camelCase fields.
 | `PUT` | `/accounts/{type}/{uuid}/passes/{pass_id}/points` | `{points}` | `204` |
 | `PUT` | `/accounts/{type}/{uuid}/passes/{pass_id}/time-end` | `{timeEnd}`, ISO 8601 with an offset, or `null` for no end | `204` |
 | `POST` | `/accounts/{type}/{uuid}/passes/{pass_id}/level` | `{expected, level}` | `204`; `409 level_changed` when the level is not `expected` any more |
-| `GET` | `/definitions` | | `[{id, headTexture, currency, levelCost, maxLevel}]` |
+| `GET` | `/definitions` | | `[{id, headTexture, currency, levelCost, maxLevel, name}]`; a blank `name` means the id |
 | `GET` | `/definitions/{pass_id}` | | One definition; `404 pass_definition_not_found`, here and below |
 | `PUT` | `/definitions/{pass_id}` | `{headTexture}` | `204`; creates the definition or changes its texture |
 | `PUT` | `/definitions/{pass_id}/currency` | `{currency, levelCost, maxLevel}` | `204`; what a level costs |
+| `PUT` | `/definitions/{pass_id}/name` | `{name}` | `204`; the display name, 1 to 64 characters. The id stays |
 | `GET` | `/definitions/{pass_id}/items/pages` | | `{pages}`: the number of the last page, 0 without one |
 | `GET` | `/definitions/{pass_id}/items/{page}` | | `{contents}`; `404 pass_page_not_found` |
 | `PUT` | `/definitions/{pass_id}/items/{page}` | `{contents}` | `204` |
