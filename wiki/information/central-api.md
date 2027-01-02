@@ -107,7 +107,10 @@ time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
 | `PUT` | `/v1/players/{uuid}/profession` | `{professionCode}` | `422 unknown_profession` when the code is not registered |
 | `GET` | `/v1/players/{uuid}/professions/{code}/progress` | | `{level, exp}`; `404 progress_not_found` when never worn |
 | `PUT` | `/v1/players/{uuid}/professions/{code}/progress` | `{level, exp, expected?: {level, exp}}` | Creates or replaces. With `expected` only over that progress, or `409 progress_changed` |
-| `POST` | `/v1/profession-logs` | `{playerUuid, professionCode, actionType}` | |
+| `POST` | `/v1/profession-wears` | `{playerUuid, professionCode?, cause}` | `{changed}` |
+| `POST` | `/v1/profession-wears/time` | `{playerUuid, seconds}` | |
+| `GET` | `/v1/profession-wears/totals?player=` | | `[{professionCode, wearers, times, playedSeconds}]` |
+| `GET` | `/v1/profession-wears?profession=&limit=` | | the newest wears of a profession |
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
 | `DELETE` | `/v1/runes/{code}` | | Empties the slots that hold it; `404` `rune_not_found` |
