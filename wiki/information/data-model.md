@@ -285,7 +285,8 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcmembership_memberships` | (`account_type`, `account_uuid`, `type`) | Null in `ended_at` never ends |
+| `mcmembership_titles` | `id` | `name` is unique and may change |
+| `mcmembership_memberships` | (`account_type`, `account_uuid`, `title_id`) | Null in `ended_at` never ends |
 | `mcmembership_archived` | counted `id` | Where an archived membership goes |
 | `mcagentschat_sessions` | `session_id` | `turns` is a JSON list |
 | `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is text, as the plugin wrote it |
@@ -416,6 +417,7 @@ on all four.
 | `033` | Settings of every plugin |
 | `034` | Agent mode of each player |
 | `035` | MCParty |
+| `042` | Titles of MCMembership, which a membership names by id. The membership rows of before are dropped |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

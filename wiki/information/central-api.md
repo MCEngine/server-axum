@@ -201,13 +201,22 @@ MCAgents encrypts a `token` with its own secret before it sends it, so the serve
 ## MCMembership
 
 Under `/api/mcmembership`, with snake_case fields. `account_type` has up to 100 characters and `account_uuid` up to 64.
+A title has an `id` (UUID) that never changes, a unique `name` of 1 to 50 `a-z`, `0-9` or `_`, a `display_name` of up
+to 64 characters, a `texture` (base64, up to 4000 characters, or `null`) and `created_at`. A membership is one title
+an account holds; it is answered with `title_id` and, as `type`, the name of the title.
 
 | Method | Path | Body or query | Answer |
 |---|---|---|---|
-| `PUT` | `/memberships` | `{account_type, account_uuid, type, ended_time}`; `null` never ends | `{membership}`; replaces one of the same type |
-| `GET` | `/memberships/find` | `?account_type&account_uuid&type` | `{membership}`; `404 membership_not_found` |
-| `GET` | `/memberships` | `?account_type&account_uuid` | `{memberships}`, by type |
-| `POST` | `/memberships/archive` | `{account_type, account_uuid, type}` | `{archived}`: whether there was one to move to the archive |
+| `GET` | `/titles` | | `{titles}`, by name |
+| `POST` | `/titles` | `{id, name, display_name, texture}` | `{title}`; `409 title_name_taken` |
+| `PUT` | `/titles/{id}` | `{name, display_name, texture}` | `{title}`; `404 title_not_found`, `409 title_name_taken` |
+| `POST` | `/titles/delete` | `{id}` | `{deleted}`: false while somebody holds it |
+| `GET` | `/titles/holders` | `?id&limit` | `{memberships}` that have not ended; at most 500 |
+| `PUT` | `/memberships` | `{account_type, account_uuid, title_id, ended_time}`; `null` never ends | `{membership}`; replaces one of the same title; `404 title_not_found` |
+| `GET` | `/memberships/find` | `?account_type&account_uuid&title_id` | `{membership}`; `404 membership_not_found` |
+| `GET` | `/memberships` | `?account_type&account_uuid` | `{memberships}`, by title name |
+| `POST` | `/memberships/archive` | `{account_type, account_uuid, title_id}` | `{archived}`: whether there was one to move to the archive |
+| `POST` | `/memberships/expire` | `{}` | `{memberships}` that had ended and this request archived; at most 500 |
 
 ## MCAgentsChat
 

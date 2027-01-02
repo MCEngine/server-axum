@@ -61,6 +61,7 @@ migrations![
     "039-personal-world-limit",
     "040-server-type",
     "041-plugin-log",
+    "042-central-mcmembership-titles",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.
