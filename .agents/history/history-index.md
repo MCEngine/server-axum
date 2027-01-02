@@ -10,6 +10,7 @@ updated: 2027-01-02
 
 ## 2027
 
+- 2027-01-02: [[2027-01-02-identity-keys|Identity Keys]]
 - 2027-01-02: [[2027-01-02-mcquest-clears|MCQuest Clears]]
 - 2027-01-02: [[2027-01-02-mcquest|MCQuest Storage]]
 - 2027-01-02: [[2027-01-02-profession-wears|Profession Wear History]]

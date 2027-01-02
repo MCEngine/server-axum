@@ -91,16 +91,22 @@ code of its own.
 
 ## MCIdentity
 
-Under `/v1`, with camelCase fields. A player has one character, keyed by the player UUID, and wears one profession at a
-time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
+Under `/v1`, with camelCase fields. Stats belong to identity keys. A player wears at most one key, and the stats routes
+of a player act on that key. The profession, slot and cosmetic routes keep what they are given under the `{uuid}` of the
+path; MCIdentityProfessions sends the UUID of the key for professions and their progress.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
 | `POST` | `/v1/professions` | `{systemCode, displayName}` | `204`. A code already registered keeps its first name. |
 | `GET` | `/v1/professions` | | `[{systemCode, displayName}]` |
-| `POST` | `/v1/players` | `{playerUuid, stats: {...}} with the ten stats below` | `201` when created, `200` when the player already exists (kept unchanged) |
+| `POST` | `/v1/keys` | `{keyUuid, stats: {...}}` with the ten stats below | `204`. A key that exists keeps its stats |
+| `GET` | `/v1/players/{uuid}/key` | | `{keyUuid}`; `404 key_not_worn` |
+| `POST` | `/v1/players/{uuid}/key` | `{keyUuid}` | `204`. `404 key_not_found`, or `409 key_not_free` when the key is worn or the player wears one |
+| `DELETE` | `/v1/players/{uuid}/key` | | `{keyUuid}` of the key taken off; `404 key_not_worn` |
+| `GET` | `/v1/options/drop-on-death` | | `{enabled}`, `false` until set |
+| `PUT` | `/v1/options/drop-on-death` | `{enabled}` | `204` |
 | `GET` | `/v1/players/{uuid}/stats` | | `{statPoints, energy, health, food, strength, defense, wisdom, luck, agility, resilience}` |
-| `PUT` | `/v1/players/{uuid}/stats` | all ten | `404 player_not_found` for a player who was never created |
+| `PUT` | `/v1/players/{uuid}/stats` | all ten | `404 player_not_found` for a player who wears no key |
 | `GET` | `/v1/players/{uuid}/stats/{key}` | | `{value}`; an unknown key is `400 unknown_stat` |
 | `POST` | `/v1/players/{uuid}/stats/{key}/add` | `{amount}` | Added in one statement, so concurrent adds all land |
 | `POST` | `/v1/players/{uuid}/stats/change` | `{changes: {"<stat>": amount}}` | All ten stats after the change. `409 not_enough`, and nothing changes, when a stat would fall below 0 |
