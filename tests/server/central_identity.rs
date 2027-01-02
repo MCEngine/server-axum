@@ -32,11 +32,16 @@ async fn add_profession(server: &TestServer, code: &str, name: &str) {
     post(server, "/v1/professions", json!({ "systemCode": code, "displayName": name })).await;
 }
 
-async fn create_player(server: &TestServer, stats: Value) -> u16 {
-    let body = json!({ "playerUuid": PLAYER.to_uppercase(), "stats": stats });
-    let answer = server.post("/v1/players").with_master_key().json(body).send().await;
-    assert_eq!(answer.json(), json!({ "playerUuid": PLAYER }));
-    answer.status.as_u16()
+const KEY: &str = "12121212-3434-5656-7878-909090909090";
+
+async fn create_key(server: &TestServer, key: &str, stats: Value) {
+    post(server, "/v1/keys", json!({ "keyUuid": key.to_uppercase(), "stats": stats })).await;
+}
+
+/// A player who wears a new key with these stats.
+async fn create_player(server: &TestServer, stats: Value) {
+    create_key(server, KEY, stats).await;
+    post(server, &format!("/v1/players/{PLAYER}/key"), json!({ "keyUuid": KEY })).await;
 }
 
 #[tokio::test]
@@ -60,8 +65,8 @@ async fn refuses_what_no_client_sends() {
 
     let mut half = stats();
     half.as_object_mut().unwrap().shift_remove("luck");
-    let body = json!({ "playerUuid": PLAYER, "stats": half });
-    let error = server.post("/v1/players").with_master_key().json(body).expect_error(400, "validation_failed").await;
+    let body = json!({ "keyUuid": KEY, "stats": half });
+    let error = server.post("/v1/keys").with_master_key().json(body).expect_error(400, "validation_failed").await;
     assert_eq!(error["details"]["issues"], json!([{ "path": "stats.luck", "message": "Required" }]));
 
     let long_rune = json!({ "runeCode": "r".repeat(256) });
@@ -96,14 +101,44 @@ every_database! {
         ]));
     }
 
-    async fn creates_a_player_once_and_reads_the_stats_back(server: TestServer) {
-        assert_eq!(create_player(&server, stats()).await, 201);
+    async fn creates_a_key_once_and_reads_the_stats_of_its_wearer(server: TestServer) {
+        create_player(&server, stats()).await;
         let mut lucky = stats();
         lucky["luck"] = json!(99);
-        assert_eq!(create_player(&server, lucky).await, 200);
+        create_key(&server, KEY, lucky).await;
         let path = format!("/v1/players/{PLAYER}/stats");
         assert_eq!(get(&server, &path).await.to_string(), stats().to_string());
         assert_eq!(get(&server, &format!("{path}/luck")).await, json!({ "value": 4 }));
+    }
+
+    async fn lets_one_player_wear_one_key(server: TestServer) {
+        let path = |player: &str| format!("/v1/players/{player}/key");
+        let wear = |player: &str, key: &str| {
+            server.post(&path(player)).with_master_key().json(json!({ "keyUuid": key }))
+        };
+        server.get(&path(PLAYER)).with_master_key().expect_error(404, "key_not_worn").await;
+        wear(PLAYER, KEY).expect_error(404, "key_not_found").await;
+        create_player(&server, stats()).await;
+        assert_eq!(get(&server, &path(PLAYER)).await, json!({ "keyUuid": KEY }));
+        wear(OTHER, KEY).expect_error(409, "key_not_free").await;
+        create_key(&server, OTHER, stats()).await;
+        wear(PLAYER, OTHER).expect_error(409, "key_not_free").await;
+
+        let off = server.delete(&path(PLAYER)).with_master_key().expect(200).await;
+        assert_eq!(off, json!({ "keyUuid": KEY }));
+        server.delete(&path(PLAYER)).with_master_key().expect_error(404, "key_not_worn").await;
+        let stats_path = format!("/v1/players/{PLAYER}/stats");
+        server.get(&stats_path).with_master_key().expect_error(404, "player_not_found").await;
+        wear(OTHER, KEY).expect(204).await;
+    }
+
+    async fn keeps_drop_on_death_off_until_it_is_set(server: TestServer) {
+        let path = "/v1/options/drop-on-death";
+        assert_eq!(get(&server, path).await, json!({ "enabled": false }));
+        for enabled in [true, true, false] {
+            put(&server, path, json!({ "enabled": enabled })).await;
+            assert_eq!(get(&server, path).await, json!({ "enabled": enabled }));
+        }
     }
 
     async fn answers_404_for_a_player_that_does_not_exist(server: TestServer) {
