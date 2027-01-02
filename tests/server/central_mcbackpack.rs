@@ -111,6 +111,17 @@ every_database! {
         assert_eq!(lock(&server, SERVER_B).expect(200).await["backpack"]["contents"], "QQ==");
     }
 
+    async fn only_the_holder_of_the_lock_deletes_a_backpack(server: TestServer) {
+        let delete = |by: &str| server.delete(&path("")).with_master_key().json(json!({ "server_id": by }));
+        delete(SERVER_A).expect_error(404, "backpack_not_found").await;
+        create(&server, BACKPACK, Some(OWNER)).await;
+        delete(SERVER_A).expect_error(409, "lock_lost").await;
+        lock(&server, SERVER_A).expect(200).await;
+        delete(SERVER_B).expect_error(409, "lock_lost").await;
+        delete(SERVER_A).expect(204).await;
+        server.get(&path("")).with_master_key().expect_error(404, "backpack_not_found").await;
+    }
+
     async fn a_server_that_stalls_loses_a_backpack(server: TestServer) {
         create(&server, BACKPACK, Some(OWNER)).await;
         let renew = |by: &str| {

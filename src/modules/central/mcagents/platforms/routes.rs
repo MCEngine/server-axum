@@ -1,6 +1,7 @@
 //! `/api/mcagents/platforms` and `/api/mcagents/models`.
 
 use axum::extract::State;
+use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::json;
@@ -15,7 +16,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/platforms", get(platforms).post(add_platform))
         .route("/platforms/{id}", get(platform))
-        .route("/models", get(models).post(add_model))
+        .route("/models", get(models).post(add_model).delete(remove_model))
         .route("/models/find", get(find_model))
 }
 
@@ -55,6 +56,21 @@ async fn models(State(app): State<AppState>, query: Query) -> Result<Json<Vec<Mo
     let platform = platform_id(fields.query_int("platform_id"));
     fields.finish()?;
     Ok(Json(repository::models(&app.db, platform).await?))
+}
+
+/// Removes a model and every choice of it. One that saved conversations name stays.
+async fn remove_model(State(app): State<AppState>, query: Query) -> Result<StatusCode> {
+    let mut fields = query.fields();
+    let platform = platform_id(fields.query_int("platform_id"));
+    let model = model_id(&mut fields);
+    fields.finish()?;
+    if repository::remove_model(&app.db, platform, &model).await? {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if repository::model(&app.db, platform, &model).await?.is_none() {
+        return Err(Error::not_found("model_not_found", "No such model."));
+    }
+    Err(Error::conflict("model_in_use", "Saved conversations name this model."))
 }
 
 async fn find_model(State(app): State<AppState>, query: Query) -> Result<Json<Model>> {

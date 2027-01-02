@@ -83,6 +83,24 @@ every_database! {
         assert_eq!(error["error"]["message"], "No platform 42.");
     }
 
+    async fn removes_a_model_that_no_conversation_names(server: TestServer) {
+        add_platform(&server, "https://openrouter.ai/api/v1").await;
+        for model in ["a/used", "a/free"] {
+            post(&server, "models", json!({ "platform_id": 1, "model_id": model }), 200).await;
+            let chosen = of_player(json!({ "platform_id": 1, "model_id": model }));
+            post(&server, "sessions", chosen, 204).await;
+        }
+        let talk = json!({ "platform_id": 1, "model_id": "a/used", "chat_history": "x", "token_total_usage": 1 });
+        post(&server, "logs", of_player(talk), 201).await;
+        let remove = |model: &str| {
+            server.delete(&format!("/api/mcagents/models?platform_id=1&model_id={model}")).with_master_key()
+        };
+        remove("a%2Fused").expect_error(409, "model_in_use").await;
+        remove("a%2Ffree").expect(204).await;
+        remove("a%2Ffree").expect_error(404, "model_not_found").await;
+        missing(&server, &format!("sessions?{OWNER}"), "session_not_found").await;
+    }
+
     async fn stores_replaces_and_deletes_an_account_key(server: TestServer) {
         add_platform(&server, "https://openrouter.ai/api/v1").await;
         for token in ["enc:1", "enc:2"] {
@@ -175,6 +193,13 @@ every_database! {
 
         let one = format!("{OWNER}&prompt_id=daily");
         assert_eq!(get(&server, &format!("prompts/find?{one}")).await, prompt("a,b"));
+        let change = |id: &str| {
+            let body = of_player(json!({ "prompt_id": id, "prompt": "new", "tools": "c" }));
+            server.put("/api/mcagents/prompts").with_master_key().json(body)
+        };
+        assert_eq!(change("daily").expect(200).await["prompt"], "new");
+        assert_eq!(get(&server, &format!("prompts/find?{one}")).await["tools"], "c");
+        change("other").expect_error(404, "prompt_not_found").await;
         server.delete(&format!("/api/mcagents/prompts?{one}")).with_master_key().expect(204).await;
         missing(&server, &format!("prompts/find?{one}"), "prompt_not_found").await;
     }

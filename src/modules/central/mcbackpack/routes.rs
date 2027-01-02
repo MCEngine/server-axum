@@ -23,7 +23,7 @@ const MAX_LISTED: i64 = 500;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/backpacks", post(create))
-        .route("/backpacks/{backpack_uuid}", get(read))
+        .route("/backpacks/{backpack_uuid}", get(read).delete(remove))
         .route("/backpacks/{backpack_uuid}/owner", put(claim))
         .route("/backpacks/{backpack_uuid}/password", put(set_password).delete(remove_password))
         .route("/backpacks/{backpack_uuid}/password/verify", post(verify_password))
@@ -78,6 +78,19 @@ async fn create(State(backpacks): State<BackpackService>, body: JsonBody) -> Res
 
 async fn read(State(backpacks): State<BackpackService>, BackpackId(id): BackpackId) -> Result<Json<Value>> {
     Ok(Json(view(&backpacks.find(&id).await?)))
+}
+
+/// Deletes a backpack for the server that holds its lock.
+async fn remove(
+    State(backpacks): State<BackpackService>,
+    BackpackId(id): BackpackId,
+    body: JsonBody,
+) -> Result<StatusCode> {
+    let mut fields = body.fields();
+    let server_id = uuid(fields.text("server_id")).required();
+    fields.finish()?;
+    backpacks.delete(&id, &server_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn list(State(backpacks): State<BackpackService>, owner: AccountKey, query: Query) -> Result<Json<Value>> {

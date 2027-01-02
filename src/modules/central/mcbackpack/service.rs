@@ -131,6 +131,15 @@ impl BackpackService {
         Err(lock_lost())
     }
 
+    /// Deletes a backpack with its contents, while this server holds the lock.
+    pub async fn delete(&self, id: &str, server_id: &str) -> Result<()> {
+        if repository::delete(&self.0.db, id, server_id).await? > 0 {
+            return Ok(());
+        }
+        self.find(id).await?;
+        Err(lock_lost())
+    }
+
     pub async fn set_texture(&self, id: &str, texture: &str) -> Result<()> {
         found(repository::set_texture(&self.0.db, id, texture, self.0.now()).await?)
     }
