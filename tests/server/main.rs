@@ -33,6 +33,7 @@ mod central_mclog;
 mod central_mcmultiverse;
 mod central_mcparty;
 mod central_mcpass;
+mod central_mcquest;
 mod central_mcrealm;
 mod central_mcstory;
 mod central_membership;

@@ -54,6 +54,7 @@ central_server:
 | `/api/mcbackpack` | `mcbackpack` | MCBackpack | `GET /api/mcbackpack/backpacks/{uuid}` |
 | `/api/mcachievement` | `mcachievement` | MCAchievement | `GET /api/mcachievement/accounts/{type}/{uuid}/progress` |
 | `/api/mcparty` | `mcparty` | MCParty | `GET /api/mcparty/parties?name={name}` |
+| `/api/mcquest` | `mcquest` | MCQuest | `GET /api/mcquest/quests` |
 | `/api/mclibs` | `mclibs` | MCLibs, for the settings and the log of every plugin | `GET /api/mclibs/settings/{plugin}`, `POST /api/mclibs/log/entries` |
 
 Bodies are JSON with `Content-Type: application/json`, at most 64 MB. Do not compress a body.
