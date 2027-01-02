@@ -66,6 +66,7 @@ migrations![
     "044-central-mcpass-names",
     "045-central-mcstory-definitions",
     "046-central-profession-wears",
+    "047-central-profession-drop-on-death",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

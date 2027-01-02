@@ -149,6 +149,16 @@ every_database! {
     }
 
     async fn wears_one_registered_profession_at_a_time(server: TestServer) {
+        add_profession(&server, "miner", "Miner").await;
+        let drop = "/v1/professions/miner/drop-on-death";
+        assert_eq!(get(&server, drop).await, json!({ "dropOnDeath": false }));
+        put(&server, drop, json!({ "dropOnDeath": true })).await;
+        put(&server, drop, json!({ "dropOnDeath": true })).await;
+        add_profession(&server, "miner", "Miner").await;
+        assert_eq!(get(&server, drop).await, json!({ "dropOnDeath": true }));
+        let unknown = "/v1/professions/nobody/drop-on-death";
+        server.get(unknown).with_master_key().expect(404).await;
+
         let path = format!("/v1/players/{PLAYER}/profession");
         server.get(&path).with_master_key().expect_error(404, "profession_not_worn").await;
         for code in ["warrior", "player"] {

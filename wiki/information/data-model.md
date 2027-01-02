@@ -247,7 +247,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 
 | Table | Key | Notes |
 |---|---|---|
-| `mcidentity_professions` | `system_code` | |
+| `mcidentity_professions` | `system_code` | `drop_on_death`, false by default |
 | `mcidentity_player_stats` | `player_uuid` | `stat_points` and the nine stats |
 | `mcidentity_player_professions` | `player_uuid` | `profession_code`, the one profession the player wears |
 | `mcidentity_player_profession_progress` | (`player_uuid`, `profession_code`) | `level` and `exp`, kept while another profession is worn |

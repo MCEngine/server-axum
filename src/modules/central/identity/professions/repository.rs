@@ -39,6 +39,22 @@ pub async fn exists(db: &Db, code: &str) -> Result<bool, Error> {
     Ok(db.fetch_optional::<Profession>(query).await?.is_some())
 }
 
+/// Whether death takes the profession off; none for an unknown profession.
+pub async fn drop_on_death(db: &Db, code: &str) -> Result<Option<bool>, Error> {
+    #[derive(Deserialize)]
+    struct Row {
+        is_dropped: bool,
+    }
+    // SQLite tells a flag from a number by an `is_` name only.
+    let query = sql("select drop_on_death as is_dropped from mcidentity_professions where system_code = ?").bind(code);
+    Ok(db.fetch_optional::<Row>(query).await?.map(|row| row.is_dropped))
+}
+
+pub async fn set_drop_on_death(db: &Db, code: &str, value: bool) -> Result<(), Error> {
+    let change = update("mcidentity_professions", sql("system_code = ?").bind(code)).set("drop_on_death", value);
+    db.execute(change).await.map(drop)
+}
+
 /// The code of the profession a player wears.
 pub async fn worn(db: &Db, player: &str) -> Result<Option<String>, Error> {
     #[derive(Deserialize)]

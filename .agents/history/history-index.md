@@ -10,6 +10,7 @@ updated: 2027-01-02
 
 ## 2027
 
+- 2027-01-02: [[2027-01-02-drop-on-death|Profession Drop On Death]]
 - 2027-01-02: [[2027-01-02-profession-wears|Profession Wear History]]
 - 2027-01-02: [[2027-01-02-mcstory-delete|MCStory Delete and Rename]]
 - 2027-01-02: [[2027-01-02-rune-delete|Rune Delete]]

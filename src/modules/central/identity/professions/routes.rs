@@ -16,6 +16,7 @@ use crate::state::AppState;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/professions", get(list).post(add))
+        .route("/professions/{code}/drop-on-death", get(drop_on_death).put(set_drop_on_death))
         .route("/profession-wears", get(wears).post(record))
         .route("/profession-wears/time", post(add_time))
         .route("/profession-wears/totals", get(totals))
@@ -37,6 +38,32 @@ async fn add(State(app): State<AppState>, body: JsonBody) -> Result<StatusCode> 
 async fn list(State(app): State<AppState>) -> Result<Json<Value>> {
     let view = |row: Profession| json!({ "systemCode": row.system_code, "displayName": row.display_name });
     Ok(Json(repository::list(&app.db).await?.into_iter().map(view).collect()))
+}
+
+fn unknown_profession() -> Error {
+    Error::not_found("profession_not_found", "No such profession is registered.")
+}
+
+async fn drop_on_death(State(app): State<AppState>, Params(code): Params<String>) -> Result<Json<Value>> {
+    let value = repository::drop_on_death(&app.db, &code_param(&code)?).await?.ok_or_else(unknown_profession)?;
+    Ok(Json(json!({ "dropOnDeath": value })))
+}
+
+async fn set_drop_on_death(
+    State(app): State<AppState>,
+    Params(code): Params<String>,
+    body: JsonBody,
+) -> Result<StatusCode> {
+    let code = code_param(&code)?;
+    let mut fields = body.fields();
+    let value = fields.boolean("dropOnDeath").required();
+    fields.finish()?;
+    // Asked first, because MySQL counts no row when the value stays the same.
+    if !repository::exists(&app.db, &code).await? {
+        return Err(unknown_profession());
+    }
+    repository::set_drop_on_death(&app.db, &code, value).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn worn(State(app): State<AppState>, Params(uuid): Params<String>) -> Result<Json<Value>> {
