@@ -141,6 +141,74 @@ every_database! {
         assert_eq!(read(&server, &format!("{vip}/items/pages")).await, json!({ "pages": 3 }));
     }
 
+    async fn a_reward_is_unlocked_once_and_handed_out_once(server: TestServer) {
+        put(&server, &format!("{DEFINITIONS}/vip"), json!({ "headTexture": "" })).await;
+        let vip = grant(&server, "vip").await;
+        let reward = format!("{vip}/rewards/2/44");
+        let claims = join_all((0..4).map(|_| server.post(&reward).with_master_key().json(json!({})).send())).await;
+        assert_eq!(claims.iter().filter(|answer| answer.json()["changed"] == true).count(), 1);
+        assert_eq!(read(&server, &format!("{vip}/rewards")).await, json!([{ "page": 2, "slot": 44, "collected": false }]));
+
+        for (collected, changed) in [(true, true), (true, false), (false, true), (true, true)] {
+            let request = server.put(&reward).with_master_key().json(json!({ "collected": collected }));
+            assert_eq!(request.expect(200).await, json!({ "changed": changed }));
+        }
+        server.delete(&reward).with_master_key().expect(204).await;
+        assert_eq!(read(&server, &format!("{vip}/rewards")).await, json!([]));
+    }
+
+    async fn points_are_taken_only_when_there_are_enough(server: TestServer) {
+        let vip = grant(&server, "vip").await;
+        put(&server, &format!("{vip}/points"), json!({ "points": 1500 })).await;
+        for changed in [true, false] {
+            let request = server.post(&format!("{vip}/points/take")).with_master_key().json(json!({ "points": 1000 }));
+            assert_eq!(request.expect(200).await, json!({ "changed": changed }));
+        }
+        assert_eq!(read(&server, &vip).await["points"], 500);
+    }
+
+    async fn progress_adds_up_for_each_pass(server: TestServer) {
+        let progress = format!("{}/progress", grant(&server, "vip").await);
+        for amounts in [json!({ "kill:zombie": 3, "walk_chunks": 1 }), json!({ "kill:zombie": 4 })] {
+            server.post(&progress).with_master_key().json(json!({ "amounts": amounts })).expect(204).await;
+        }
+        assert_eq!(read(&server, &progress).await, json!({ "kill:zombie": 7, "walk_chunks": 1 }));
+        for amounts in [json!({ "kill:zombie": 0 }), json!({ "": 1 }), json!([1]), json!({ "a": "b" })] {
+            let request = server.post(&progress).with_master_key().json(json!({ "amounts": amounts }));
+            request.expect_error(400, "invalid_progress").await;
+        }
+        let other = format!("{}/progress", grant(&server, "gold").await);
+        assert_eq!(read(&server, &other).await, json!({}));
+    }
+
+    async fn a_pass_is_deleted_with_everything_about_it(server: TestServer) {
+        let vip = format!("{DEFINITIONS}/vip");
+        put(&server, &vip, json!({ "headTexture": "" })).await;
+        server.get(&format!("{vip}/season")).with_master_key().expect_error(404, "pass_season_not_found").await;
+        let season = json!({ "startsAt": 1_700_000_000_000_i64, "endsAt": null, "cost": "points:1000" });
+        put(&server, &format!("{vip}/season"), season.clone()).await;
+        assert_eq!(read(&server, &format!("{vip}/season")).await, season);
+        put(&server, &format!("{vip}/costs/1/12"), json!({ "cost": "points:5" })).await;
+        put(&server, &format!("{vip}/costs/1/12"), json!({ "cost": "item:iron_ingot:22" })).await;
+        put(&server, &format!("{vip}/costs/1/13"), json!({ "cost": "" })).await;
+        server.delete(&format!("{vip}/costs/1/13")).with_master_key().expect(204).await;
+        let costs = json!([{ "page": 1, "slot": 12, "cost": "item:iron_ingot:22" }]);
+        assert_eq!(read(&server, &format!("{vip}/costs")).await, costs);
+        put(&server, &format!("{vip}/items/1"), json!({ "contents": "abc" })).await;
+        let owned = grant(&server, "vip").await;
+        server.post(&format!("{owned}/rewards/1/12")).with_master_key().json(json!({})).expect(200).await;
+        grant(&server, "gold").await;
+
+        server.delete(&vip).with_master_key().expect(204).await;
+        server.delete(&vip).with_master_key().expect_error(404, "pass_definition_not_found").await;
+        assert_eq!(read(&server, &format!("{vip}/costs")).await, json!([]));
+        assert_eq!(read(&server, &format!("{vip}/items/pages")).await, json!({ "pages": 0 }));
+        assert_eq!(read(&server, &format!("{owned}/rewards")).await, json!([]));
+        assert_eq!(read(&server, &passes()).await.as_array().unwrap().len(), 1);
+        let gone = server.put(&format!("{vip}/season")).with_master_key().json(season);
+        gone.expect_error(404, "pass_definition_not_found").await;
+    }
+
     async fn what_is_unknown_is_not_found(server: TestServer) {
         let pass = format!("{}/vip", passes());
         server.get(&pass).with_master_key().expect_error(404, "pass_not_found").await;

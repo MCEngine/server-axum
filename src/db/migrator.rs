@@ -71,6 +71,7 @@ migrations![
     "050-central-identity-keys",
     "051-central-membership-history",
     "052-central-plugin-statistic",
+    "053-central-mcpass-rewards",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

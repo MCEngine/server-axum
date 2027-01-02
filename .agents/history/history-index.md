@@ -10,6 +10,7 @@ updated: 2027-01-02
 
 ## 2027
 
+- 2027-01-02: [[2027-01-02-pass-rewards|Pass Rewards]]
 - 2027-01-02: [[2027-01-02-plugin-statistics|Plugin Statistics]]
 - 2027-01-02: [[2027-01-02-membership-history|Membership History]]
 - 2027-01-02: [[2027-01-02-identity-keys|Identity Keys]]
