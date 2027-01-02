@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::history;
 use crate::db::{Db, Error, Sql, insert, is_unique_violation, sql, update};
 use crate::util::clock::Timestamp;
 
@@ -35,7 +36,7 @@ pub struct Membership {
 const TITLE: &str = "select id, name, display_name, texture, created_at from mcmembership_titles";
 const MEMBERSHIP: &str = "select m.account_type, m.account_uuid, m.title_id, t.name as type, m.ended_at, m.updated_at \
      from mcmembership_memberships m join mcmembership_titles t on t.id = m.title_id";
-const KEY: &str = "account_type = ? and account_uuid = ? and title_id = ?";
+pub const KEY: &str = "account_type = ? and account_uuid = ? and title_id = ?";
 const ACCOUNT_KEY: &str = "m.account_type = ? and m.account_uuid = ?";
 /// How many ended memberships one request archives. The rest waits for the next one.
 const EXPIRE_BATCH: u32 = 500;
@@ -82,7 +83,7 @@ pub async fn update_title(
     }
 }
 
-/// Deletes a title nobody holds and archives its ended memberships. False when
+/// Deletes a title nobody holds, with its ended memberships. False when
 /// it is held, or there is none.
 pub async fn delete_title(db: &Db, id: &str, at: Timestamp) -> Result<bool, Error> {
     let tx = db.begin().await?;
@@ -90,10 +91,7 @@ pub async fn delete_title(db: &Db, id: &str, at: Timestamp) -> Result<bool, Erro
     if tx.fetch_optional::<Membership>(held.bind(id).bind(at)).await?.is_some() {
         return Ok(false);
     }
-    let archive =
-        sql("insert into mcmembership_archived (account_type, account_uuid, title_id, ended_at, archived_at) \
-         select account_type, account_uuid, title_id, ended_at, ? from mcmembership_memberships where title_id = ?");
-    tx.execute(archive.bind(at).bind(id)).await?;
+    history::expire_title(&tx, id, at).await?;
     tx.execute(sql("delete from mcmembership_memberships where title_id = ?").bind(id)).await?;
     let deleted = tx.execute(sql("delete from mcmembership_titles where id = ?").bind(id)).await? == 1;
     if deleted {
@@ -110,21 +108,27 @@ pub async fn holders(db: &Db, id: &str, limit: u32, at: Timestamp) -> Result<Vec
     db.fetch_all(sql(held).bind(id).bind(at)).await
 }
 
+/// Gives the title, or a new end to one the account holds, and writes it to the history.
 pub async fn save(
     db: &Db,
     owner: &Owner,
-    title_id: &str,
+    title: &Title,
     ended_at: Option<Timestamp>,
+    given_by: Option<&String>,
     at: Timestamp,
 ) -> Result<(), Error> {
     let row = insert("mcmembership_memberships")
         .set("account_type", &owner.account_type)
         .set("account_uuid", &owner.account_uuid)
-        .set("title_id", title_id)
+        .set("title_id", &title.id)
         .set("ended_at", ended_at)
         .set("updated_at", at)
         .or_update(&["account_type", "account_uuid", "title_id"], &["ended_at", "updated_at"]);
-    db.execute(row).await?;
+    let tx = db.begin().await?;
+    // First, because it locks the row: of two servers that give it at once, the second sees what the first wrote.
+    tx.execute(row).await?;
+    history::add(&tx, owner, (&title.id, &title.name), ended_at, given_by, at).await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -137,7 +141,7 @@ pub async fn list(db: &Db, owner: &Owner) -> Result<Vec<Membership>, Error> {
     db.fetch_all(of(format!("{MEMBERSHIP} where {ACCOUNT_KEY} order by t.name"), owner)).await
 }
 
-/// Moves a membership to the archive. False when there was none, or, with
+/// Takes a membership away. Its time in the history gets an end. False when there was none, or, with
 /// `ended_by`, when it had not ended by then.
 pub async fn archive(
     db: &Db,
@@ -156,10 +160,7 @@ pub async fn archive(
     if tx.execute(lock).await? == 0 {
         return Ok(false);
     }
-    let copy = sql("insert into mcmembership_archived (account_type, account_uuid, title_id, ended_at, archived_at) \
-         select account_type, account_uuid, title_id, ended_at, ? from mcmembership_memberships where ")
-    .push(KEY);
-    tx.execute(copy.bind(at).bind(&owner.account_type).bind(&owner.account_uuid).bind(title_id)).await?;
+    history::end(&tx, owner, title_id, "revoked", at).await?;
     let delete = of(format!("delete from mcmembership_memberships where {KEY}"), owner).bind(title_id);
     tx.execute(delete).await?;
     tx.commit().await?;

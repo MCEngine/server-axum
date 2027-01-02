@@ -2,7 +2,6 @@
 
 use futures_util::future::join_all;
 use serde_json::{Value, json};
-use server_axum::db::sql;
 
 use crate::support::database::every_database;
 use crate::support::server::{START, TestServer};
@@ -92,8 +91,39 @@ every_database! {
         let archived = join_all((0..5).map(|_| expire())).await;
         assert_eq!(archived.iter().sum::<usize>(), 1);
         assert_eq!(expire().await, 0);
-        let rows = sql("select account_uuid, title_id, ended_at, archived_at from mcmembership_archived");
-        let rows: Vec<Value> = server.state.db.fetch_all(rows).await.unwrap();
-        assert_eq!(rows, [json!({ "account_uuid": ACCOUNT, "title_id": VIP, "ended_at": ended, "archived_at": START })]);
+        let receipts = server.get(&format!("{PATH}/history?title_id={VIP}")).with_master_key().expect(200).await;
+        assert_eq!(receipts["receipts"], json!([{
+            "account_type": "player", "account_uuid": ACCOUNT, "title_id": VIP, "title": "vip", "received_at": START,
+            "ends_at": ended, "ended_at": ended, "end_reason": "expired", "given_by": null,
+        }]));
+    }
+
+    async fn keeps_every_time_an_account_got_a_title(server: TestServer) {
+        create_titles(&server).await;
+        let give = |ended_time: Value| {
+            let mut body = membership(VIP, ended_time);
+            body["given_by"] = json!("Alex");
+            server.put(PATH).with_master_key().json(body).expect(200)
+        };
+        give(json!("2099-01-01T00:00:00.000Z")).await;
+        give(Value::Null).await;
+        server.post(&format!("{PATH}/archive")).with_master_key().json(membership(VIP, Value::Null)).expect(200).await;
+        give(Value::Null).await;
+        server.put(PATH).with_master_key().json(membership(BUILDER, Value::Null)).expect(200).await;
+
+        let account = format!("account_type=player&account_uuid={ACCOUNT}");
+        let history = server.get(&format!("{PATH}/history?{account}&title_id={VIP}")).with_master_key().expect(200).await;
+        let ends: Vec<_> = history["receipts"].as_array().unwrap().iter().map(|row| &row["end_reason"]).collect();
+        assert_eq!(ends, [&json!(null), &json!("revoked"), &json!("replaced")]);
+        assert_eq!(history["receipts"][0]["given_by"], "Alex");
+
+        let counts = server.get(&format!("{PATH}/counts?{account}")).with_master_key().expect(200).await;
+        assert_eq!(counts["counts"][0], json!({
+            "account_type": "player", "account_uuid": ACCOUNT, "title_id": VIP, "title": "vip", "times": 3,
+            "first_at": START, "last_at": START,
+        }));
+        assert_eq!(counts["counts"][1]["times"], 1);
+        assert_eq!(server.get(&format!("{PATH}/history?limit=2")).with_master_key().expect(200).await["receipts"]
+            .as_array().unwrap().len(), 2);
     }
 }

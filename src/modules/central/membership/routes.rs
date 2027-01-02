@@ -5,6 +5,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
+use super::history;
 use super::repository::{self, Owner, Title};
 use crate::error::{Error, Result};
 use crate::http::{Fields, JsonBody, Params, Query};
@@ -21,6 +22,8 @@ pub fn routes() -> Router<AppState> {
         .route("/memberships/find", get(find))
         .route("/memberships/archive", post(archive))
         .route("/memberships/expire", post(expire))
+        .route("/memberships/history", get(receipts))
+        .route("/memberships/counts", get(counts))
 }
 
 fn owner(fields: &mut Fields<'_>) -> Owner {
@@ -104,11 +107,10 @@ async fn save(State(app): State<AppState>, body: JsonBody) -> Result<Json<Value>
     let mut fields = body.fields();
     let (owner, title_id) = (owner(&mut fields), title_id(&mut fields));
     let ended_at = fields.text("ended_time").datetime().nullable();
+    let given_by = fields.text("given_by").max(64).optional();
     fields.finish()?;
-    if repository::title(&app.db, &title_id).await?.is_none() {
-        return Err(no_title());
-    }
-    repository::save(&app.db, &owner, &title_id, ended_at, app.now()).await?;
+    let title = repository::title(&app.db, &title_id).await?.ok_or_else(no_title)?;
+    repository::save(&app.db, &owner, &title, ended_at, given_by.as_ref(), app.now()).await?;
     Ok(Json(json!({ "membership": repository::find(&app.db, &owner, &title_id).await? })))
 }
 
@@ -138,4 +140,24 @@ async fn archive(State(app): State<AppState>, body: JsonBody) -> Result<Json<Val
 
 async fn expire(State(app): State<AppState>) -> Result<Json<Value>> {
     Ok(Json(json!({ "memberships": repository::expire(&app.db, app.now()).await? })))
+}
+
+fn history_filter(query: &Query) -> Result<history::Filter> {
+    let mut fields = query.fields();
+    let filter = history::Filter {
+        account_type: fields.text("account_type").trim().min(1).max(100).optional(),
+        account_uuid: fields.text("account_uuid").trim().min(1).max(64).optional(),
+        title_id: uuid(fields.text("title_id")).optional(),
+        limit: u32::try_from(fields.query_int("limit").min(1).max(500).default(100)).unwrap_or(100),
+    };
+    fields.finish()?;
+    Ok(filter)
+}
+
+async fn receipts(State(app): State<AppState>, query: Query) -> Result<Json<Value>> {
+    Ok(Json(json!({ "receipts": history::receipts(&app.db, &history_filter(&query)?).await? })))
+}
+
+async fn counts(State(app): State<AppState>, query: Query) -> Result<Json<Value>> {
+    Ok(Json(json!({ "counts": history::counts(&app.db, &history_filter(&query)?).await? })))
 }

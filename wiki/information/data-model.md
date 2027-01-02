@@ -289,7 +289,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 |---|---|---|
 | `mcmembership_titles` | `id` | `name` is unique and may change |
 | `mcmembership_memberships` | (`account_type`, `account_uuid`, `title_id`) | Null in `ended_at` never ends |
-| `mcmembership_archived` | counted `id` | Where an archived membership goes |
+| `mcmembership_history` | counted `id` | One row for each time an account got a title, with who gave it, when it should end, when it ended and why. Never deleted |
 | `mcagentschat_sessions` | `session_id` | `turns` is a JSON list |
 | `mcpackage_packages` | (`server_id`, `platform`, `project_id`) | `installed_time` is text, as the plugin wrote it |
 | `plugin_settings` | (`plugin`, `setting`) | `value` is JSON text. MCLibs encrypts the secret ones, with a key this server never gets |
