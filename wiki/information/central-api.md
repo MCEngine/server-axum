@@ -518,6 +518,19 @@ Under `/api/mcpass`, with camelCase fields.
 | `GET` | `/definitions/{pass_id}/items/pages` | | `{pages}`: the number of the last page, 0 without one |
 | `GET` | `/definitions/{pass_id}/items/{page}` | | `{contents}`; `404 pass_page_not_found` |
 | `PUT` | `/definitions/{pass_id}/items/{page}` | `{contents}` | `204` |
+| `DELETE` | `/definitions/{pass_id}` | | `204`; deletes the pass with its items, costs, seasons, rewards and progress, also from the accounts that own it |
+| `GET` | `/definitions/{pass_id}/season` | | `{startsAt, endsAt, cost}`, in milliseconds since 1970 or `null`; `404 pass_season_not_found` |
+| `PUT` | `/definitions/{pass_id}/season` | `{startsAt, endsAt, cost}` | `204`; when the pass runs, and what a reward costs unless it has a cost of its own |
+| `GET` | `/definitions/{pass_id}/costs` | | `[{page, slot, cost}]` of the rewards with a cost of their own |
+| `PUT` | `/definitions/{pass_id}/costs/{page}/{slot}` | `{cost}`, at most 2000 characters | `204` |
+| `DELETE` | `/definitions/{pass_id}/costs/{page}/{slot}` | | `204`; the cost of the pass counts again |
+| `GET` | `/accounts/{type}/{uuid}/passes/{pass_id}/rewards` | | `[{page, slot, collected}]`: what the account unlocked |
+| `POST` | `/accounts/{type}/{uuid}/passes/{pass_id}/rewards/{page}/{slot}` | | `{changed}`: `false` when it is unlocked already |
+| `PUT` | `/accounts/{type}/{uuid}/passes/{pass_id}/rewards/{page}/{slot}` | `{collected}` | `{changed}`: `false` when it is marked so already or not unlocked |
+| `DELETE` | `/accounts/{type}/{uuid}/passes/{pass_id}/rewards/{page}/{slot}` | | `204`; locks it again |
+| `POST` | `/accounts/{type}/{uuid}/passes/{pass_id}/points/take` | `{points}` | `{changed}`: `false`, and nothing is taken, without enough points |
+| `GET` | `/accounts/{type}/{uuid}/passes/{pass_id}/progress` | | `{"kill:zombie": 7}`: what the account did |
+| `POST` | `/accounts/{type}/{uuid}/passes/{pass_id}/progress` | `{amounts: {"kill:zombie": 3}}`, at most 200 tasks | `204`; adds to it |
 
 A pass id has at most 255 characters and cannot be `active`. A texture has at most 16000 characters.
 

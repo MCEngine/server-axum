@@ -8,6 +8,7 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 
 use super::repository::{DefinitionRecord, LevelPrice, MAX_INT, PassKey, PassRecord};
+use super::reward_routes;
 use super::service::PassService;
 use crate::error::{Error, Result};
 use crate::http::{JsonBody, Params, Validated};
@@ -32,11 +33,15 @@ pub fn routes() -> Router<AppState> {
         .route("/accounts/{account_type}/{account_uuid}/passes/{pass_id}/time-end", put(set_end))
         .route("/accounts/{account_type}/{account_uuid}/passes/{pass_id}/level", post(move_level))
         .route("/definitions", get(list_definitions))
-        .route("/definitions/{pass_id}", get(read_definition).put(save_definition))
+        .route(
+            "/definitions/{pass_id}",
+            get(read_definition).put(save_definition).delete(reward_routes::delete_definition),
+        )
         .route("/definitions/{pass_id}/currency", put(set_price))
         .route("/definitions/{pass_id}/name", put(rename))
         .route("/definitions/{pass_id}/items/pages", get(count_pages))
         .route("/definitions/{pass_id}/items/{page}", get(read_items).put(save_items))
+        .merge(reward_routes::routes())
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for PassKey {
