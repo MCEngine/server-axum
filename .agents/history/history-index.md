@@ -3,10 +3,18 @@ name: History Index
 description: Reverse-chronological index of all change records for this repository.
 tags:
   - agents/history
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # History Index
+
+## 2027
+
+- 2027-01-02: [[2027-01-02-mcstory-delete|MCStory Delete and Rename]]
+- 2027-01-02: [[2027-01-02-rune-delete|Rune Delete]]
+- 2027-01-02: [[2027-01-02-achievement-definitions|Achievement Definitions]]
+- 2027-01-02: [[2027-01-02-mcpass-names|MCPass Pass Names]]
+- 2027-01-02: [[2027-01-02-mcmembership-titles|MCMembership Titles]]
 
 ## 2026
 

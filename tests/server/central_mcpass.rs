@@ -121,14 +121,16 @@ every_database! {
         put(&server, &vip, json!({ "headTexture": "tex" })).await;
         let price = json!({ "currency": "star", "levelCost": i64::MAX, "maxLevel": 50 });
         put(&server, &format!("{vip}/currency"), price).await;
+        put(&server, &format!("{vip}/name"), json!({ "name": "Gold VIP" })).await;
         put(&server, &vip, json!({ "headTexture": "new" })).await;
         put(&server, &format!("{DEFINITIONS}/a%20pass"), json!({ "headTexture": "" })).await;
 
         let expected = json!({
             "id": "vip", "headTexture": "new", "currency": "star", "levelCost": i64::MAX, "maxLevel": 50,
+            "name": "Gold VIP",
         });
         assert_eq!(read(&server, &vip).await.to_string(), expected.to_string());
-        let new = json!({ "id": "a pass", "headTexture": "", "currency": "", "levelCost": 0, "maxLevel": 0 });
+        let new = json!({ "id": "a pass", "headTexture": "", "currency": "", "levelCost": 0, "maxLevel": 0, "name": "" });
         assert_eq!(read(&server, DEFINITIONS).await, json!([new, expected]));
 
         assert_eq!(read(&server, &format!("{vip}/items/pages")).await, json!({ "pages": 0 }));
@@ -157,6 +159,7 @@ every_database! {
         for (route, body) in [
             ("currency", json!({ "currency": "", "levelCost": 0, "maxLevel": 0 })),
             ("items/1", json!({ "contents": "" })),
+            ("name", json!({ "name": "x" })),
         ] {
             let request = server.put(&format!("{vip}/{route}")).with_master_key().json(body);
             request.expect_error(404, "pass_definition_not_found").await;

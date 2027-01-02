@@ -110,6 +110,7 @@ time. Every `{uuid}` here is a player UUID, also under `/v1/identities`.
 | `POST` | `/v1/profession-logs` | `{playerUuid, professionCode, actionType}` | |
 | `POST` | `/v1/skills`, `/v1/runes` | `{systemCode, displayName, item}` | Registering again replaces the name and item |
 | `GET` | `/v1/skills`, `/v1/runes` | | `[{systemCode, displayName, item}]` |
+| `DELETE` | `/v1/runes/{code}` | | Empties the slots that hold it; `404` `rune_not_found` |
 | `GET` | `/v1/identities/{uuid}/skills`, `/v1/identities/{uuid}/runes` | | `{"<slot>": "<skillItem or runeCode>"}` |
 | `PUT` | `/v1/identities/{uuid}/skills/{slot}` | `{skillItem, skill_code?, expect_empty?}`, `null` clears | `skillItem` is the whole serialized item, limited only by the size of the [body](#bodies). `409 already_equipped` when another slot holds the skill with that `skill_code` |
 | `PUT` | `/v1/identities/{uuid}/runes/{slot}` | `{runeCode, expect_empty?}`, `null` clears | At most 255 characters |
@@ -201,13 +202,22 @@ MCAgents encrypts a `token` with its own secret before it sends it, so the serve
 ## MCMembership
 
 Under `/api/mcmembership`, with snake_case fields. `account_type` has up to 100 characters and `account_uuid` up to 64.
+A title has an `id` (UUID) that never changes, a unique `name` of 1 to 50 `a-z`, `0-9` or `_`, a `display_name` of up
+to 64 characters, a `texture` (base64, up to 4000 characters, or `null`) and `created_at`. A membership is one title
+an account holds; it is answered with `title_id` and, as `type`, the name of the title.
 
 | Method | Path | Body or query | Answer |
 |---|---|---|---|
-| `PUT` | `/memberships` | `{account_type, account_uuid, type, ended_time}`; `null` never ends | `{membership}`; replaces one of the same type |
-| `GET` | `/memberships/find` | `?account_type&account_uuid&type` | `{membership}`; `404 membership_not_found` |
-| `GET` | `/memberships` | `?account_type&account_uuid` | `{memberships}`, by type |
-| `POST` | `/memberships/archive` | `{account_type, account_uuid, type}` | `{archived}`: whether there was one to move to the archive |
+| `GET` | `/titles` | | `{titles}`, by name |
+| `POST` | `/titles` | `{id, name, display_name, texture}` | `{title}`; `409 title_name_taken` |
+| `PUT` | `/titles/{id}` | `{name, display_name, texture}` | `{title}`; `404 title_not_found`, `409 title_name_taken` |
+| `POST` | `/titles/delete` | `{id}` | `{deleted}`: false while somebody holds it |
+| `GET` | `/titles/holders` | `?id&limit` | `{memberships}` that have not ended; at most 500 |
+| `PUT` | `/memberships` | `{account_type, account_uuid, title_id, ended_time}`; `null` never ends | `{membership}`; replaces one of the same title; `404 title_not_found` |
+| `GET` | `/memberships/find` | `?account_type&account_uuid&title_id` | `{membership}`; `404 membership_not_found` |
+| `GET` | `/memberships` | `?account_type&account_uuid` | `{memberships}`, by title name |
+| `POST` | `/memberships/archive` | `{account_type, account_uuid, title_id}` | `{archived}`: whether there was one to move to the archive |
+| `POST` | `/memberships/expire` | `{}` | `{memberships}` that had ended and this request archived; at most 500 |
 
 ## MCAgentsChat
 
@@ -257,7 +267,10 @@ An achievement key has up to 64 lower case letters, digits and underscores, and 
 | `GET` | `/stories/{id}` | | `{story}`; `404 story_not_found` |
 | `PUT` | `/stories/{id}` | `{title, content, account_type, account_uuid, source}`, the same rules as `POST` | `{story}` with its id and `created_at` kept; `404 story_not_found`, an update never creates |
 | `GET` | `/accounts/{type}/{uuid}/stories` | `?limit` | `{stories}` about that account, newest first |
-| `PUT` | `/accounts/{type}/{uuid}/achievements/{key}` | `{title, description, source}` | `201 {awarded: true, achievement}`; a repeat is `200 {awarded: false, achievement}` with the first award unchanged |
+| `DELETE` | `/stories/{id}` | | `204`; `404 story_not_found` |
+| `PUT` | `/accounts/{type}/{uuid}/achievements/{key}` | `{title, description, source}` | `201 {awarded: true, achievement}`; a repeat is `200 {awarded: false, achievement}` with the first award unchanged. A key keeps the title and description of its first award |
+| `PUT` | `/achievements/{key}` | `{title, description?}` | `204`, renamed for every holder; `404 achievement_not_found` |
+| `DELETE` | `/achievements/{key}` | | `204`, with every award of it; `404 achievement_not_found` |
 | `GET` | `/accounts/{type}/{uuid}/achievements` | | `{achievements}`, oldest first |
 
 ## MCMultiverse and MCRealm
@@ -483,10 +496,11 @@ Under `/api/mcpass`, with camelCase fields.
 | `PUT` | `/accounts/{type}/{uuid}/passes/{pass_id}/points` | `{points}` | `204` |
 | `PUT` | `/accounts/{type}/{uuid}/passes/{pass_id}/time-end` | `{timeEnd}`, ISO 8601 with an offset, or `null` for no end | `204` |
 | `POST` | `/accounts/{type}/{uuid}/passes/{pass_id}/level` | `{expected, level}` | `204`; `409 level_changed` when the level is not `expected` any more |
-| `GET` | `/definitions` | | `[{id, headTexture, currency, levelCost, maxLevel}]` |
+| `GET` | `/definitions` | | `[{id, headTexture, currency, levelCost, maxLevel, name}]`; a blank `name` means the id |
 | `GET` | `/definitions/{pass_id}` | | One definition; `404 pass_definition_not_found`, here and below |
 | `PUT` | `/definitions/{pass_id}` | `{headTexture}` | `204`; creates the definition or changes its texture |
 | `PUT` | `/definitions/{pass_id}/currency` | `{currency, levelCost, maxLevel}` | `204`; what a level costs |
+| `PUT` | `/definitions/{pass_id}/name` | `{name}` | `204`; the display name, 1 to 64 characters. The id stays |
 | `GET` | `/definitions/{pass_id}/items/pages` | | `{pages}`: the number of the last page, 0 without one |
 | `GET` | `/definitions/{pass_id}/items/{page}` | | `{contents}`; `404 pass_page_not_found` |
 | `PUT` | `/definitions/{pass_id}/items/{page}` | `{contents}` | `204` |
@@ -525,11 +539,16 @@ Under `/api/mcachievement`, with camelCase fields.
 
 | Method | Path | Body | Answer |
 |---|---|---|---|
-| `GET` | `/accounts/{type}/{uuid}/progress` | | `{progress: [{achievementId, tier, unlockedAt}]}`, empty for an unknown account |
-| `PUT` | `/accounts/{type}/{uuid}/progress` | the same | `204`; adds to what the account has. The higher `tier` and the earlier `unlockedAt` stay, and so does every record that is not named |
+| `GET` | `/definitions` | | `{definitions: [{id, definition}]}`, by id |
+| `PUT` | `/definitions/{id}` | `{definition}` | `204`; creates or replaces |
+| `DELETE` | `/definitions/{id}` | | `204`; also deletes the progress every account has with it |
+| `GET` | `/accounts/{type}/{uuid}/progress` | | `{progress: [{achievementId, scope, count, unlockedAt}]}`, empty for an unknown account |
+| `PUT` | `/accounts/{type}/{uuid}/progress` | the same | `204`; adds to what the account has. The higher `count` and the earlier `unlockedAt` stay, and so does every record that is not named |
+| `DELETE` | `/accounts/{type}/{uuid}/progress/{achievementId}?scope=` | | `204`; deletes that one record, the empty scope by default |
 
-`achievementId` has 1 to 128 characters and is in the list once. `tier` is 0 or more. `unlockedAt` is in milliseconds
-since 1970, or `null` for one that is not unlocked.
+An `id` has 1 to 64 lower case letters, digits and underscores. `definition` is JSON text of at most 65000 characters
+that only the plugin reads. `scope` is the part of a server, such as a realm id, or empty, and an achievement is in the
+list once for each scope. `count` is 0 or more. `unlockedAt` is in milliseconds since 1970, or `null`.
 
 ## MCParty
 

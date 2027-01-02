@@ -103,6 +103,10 @@ impl PassService {
         found(repository::set_price(&self.0.db, id, price, self.0.now()).await?, no_such_definition)
     }
 
+    pub async fn rename(&self, id: &str, name: &str) -> Result<()> {
+        found(repository::rename(&self.0.db, id, name, self.0.now()).await?, no_such_definition)
+    }
+
     /// Looks for the definition itself, because MySQL ignores the reference of a page.
     pub async fn save_items(&self, id: &str, page: i64, contents: &str) -> Result<()> {
         self.definition(id).await?;

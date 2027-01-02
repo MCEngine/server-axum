@@ -139,6 +139,31 @@ every_database! {
         put(&path, half).expect_error(400, "validation_failed").await;
     }
 
+    async fn deletes_a_story_and_renames_and_deletes_an_achievement(server: TestServer) {
+        add(&server, story(&id(1), json!({}))).expect(201).await;
+        let path = format!("{STORIES}/{}", id(1));
+        server.delete(&path).with_master_key().expect(204).await;
+        server.delete(&path).with_master_key().expect_error(404, "story_not_found").await;
+
+        let (player, clan) = (format!("player/{PLAYER}"), format!("clan/{PLAYER}"));
+        award(&server, &player, "gatebreaker", "Gatebreaker").expect(201).await;
+        let joined = award(&server, &clan, "gatebreaker", "Other").expect(201).await;
+        assert_eq!(joined["achievement"]["title"], "Gatebreaker");
+
+        let definition = "/api/mcstory/achievements/gatebreaker";
+        let rename = json!({ "title": "Gate Breaker" });
+        server.put(definition).with_master_key().json(rename.clone()).expect(204).await;
+        let held = server.get(&format!("/api/mcstory/accounts/{clan}/achievements")).with_master_key().expect(200).await;
+        assert_eq!(held["achievements"][0]["title"], "Gate Breaker");
+        assert_eq!(held["achievements"][0]["description"], "Returned from the Nether alive.");
+
+        server.delete(definition).with_master_key().expect(204).await;
+        let held = server.get(&format!("/api/mcstory/accounts/{player}/achievements")).with_master_key().expect(200).await;
+        assert_eq!(held["achievements"], json!([]));
+        server.delete(definition).with_master_key().expect_error(404, "achievement_not_found").await;
+        server.put(definition).with_master_key().json(rename).expect_error(404, "achievement_not_found").await;
+    }
+
     async fn awards_an_achievement_once_per_account(server: TestServer) {
         let (player, clan) = (format!("player/{PLAYER}"), format!("clan/{PLAYER}"));
         let gatebreaker = json!({

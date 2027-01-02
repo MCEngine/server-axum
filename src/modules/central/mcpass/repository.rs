@@ -34,6 +34,7 @@ pub struct DefinitionRecord {
     pub currency: String,
     pub level_cost: i64,
     pub max_level: i64,
+    pub name: String,
 }
 
 /// What a pass sells its levels for.
@@ -45,7 +46,7 @@ pub struct LevelPrice {
 
 const PASS: &str = "select id, account_type, account_uuid, mcpass_id, is_active, points, level, ends_at \
     from mcpass_passes where account_type = ? and account_uuid = ?";
-const DEFINITION: &str = "select id, head_texture, currency, level_cost, max_level from mcpass_definitions";
+const DEFINITION: &str = "select id, head_texture, currency, level_cost, max_level, name from mcpass_definitions";
 
 fn passes_of(owner: &AccountKey) -> Sql {
     sql(PASS).bind(&owner.account_type).bind(&owner.account_uuid)
@@ -147,6 +148,12 @@ pub async fn set_price(db: &Db, id: &str, price: LevelPrice, at: Timestamp) -> R
         .set("level_cost", price.level_cost)
         .set("max_level", price.max_level)
         .set("updated_at", at);
+    db.execute(change).await
+}
+
+/// Changes the display name. Answers how many definitions there were.
+pub async fn rename(db: &Db, id: &str, name: &str, at: Timestamp) -> Result<u64, Error> {
+    let change = update("mcpass_definitions", sql("id = ?").bind(id)).set("name", name).set("updated_at", at);
     db.execute(change).await
 }
 

@@ -34,6 +34,7 @@ pub fn routes() -> Router<AppState> {
         .route("/definitions", get(list_definitions))
         .route("/definitions/{pass_id}", get(read_definition).put(save_definition))
         .route("/definitions/{pass_id}/currency", put(set_price))
+        .route("/definitions/{pass_id}/name", put(rename))
         .route("/definitions/{pass_id}/items/pages", get(count_pages))
         .route("/definitions/{pass_id}/items/{page}", get(read_items).put(save_items))
 }
@@ -166,6 +167,14 @@ async fn set_price(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn rename(State(passes): State<PassService>, Params(id): Params<String>, body: JsonBody) -> Result<StatusCode> {
+    let mut fields = body.fields();
+    let name = fields.text("name").min(1).max(64).required();
+    fields.finish()?;
+    passes.rename(&id, &name).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn count_pages(State(passes): State<PassService>, Params(id): Params<String>) -> Result<Json<Value>> {
     Ok(Json(json!({ "pages": passes.last_page(&id).await? })))
 }
@@ -211,5 +220,6 @@ fn definition_view(definition: &DefinitionRecord) -> Value {
         "currency": definition.currency,
         "levelCost": definition.level_cost,
         "maxLevel": definition.max_level,
+        "name": definition.name,
     })
 }

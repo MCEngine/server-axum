@@ -275,6 +275,10 @@ every_database! {
         let runes = json!([{ "systemCode": "fire", "displayName": "Fire", "item": null }]);
         assert_eq!(get(&server, "/v1/runes").await, runes);
         assert_eq!(get(&server, "/v1/skills").await, json!([]));
+        server.delete("/v1/runes/fire").with_master_key().expect(204).await;
+        server.delete("/v1/runes/fire").with_master_key().expect_error(404, "rune_not_found").await;
+        assert_eq!(get(&server, &path).await, json!({}));
+        assert_eq!(get(&server, "/v1/runes").await, json!([]));
     }
 
     async fn saves_the_skin_and_the_aura_apart(server: TestServer) {
