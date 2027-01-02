@@ -83,22 +83,12 @@ every_database! {
         assert_eq!(error["error"]["message"], "No platform 42.");
     }
 
-    async fn removes_a_model_that_no_conversation_names(server: TestServer) {
+    async fn removes_a_model_from_the_list(server: TestServer) {
         add_platform(&server, "https://openrouter.ai/api/v1").await;
-        for model in ["a/used", "a/free"] {
-            post(&server, "models", json!({ "platform_id": 1, "model_id": model }), 200).await;
-            let chosen = of_player(json!({ "platform_id": 1, "model_id": model }));
-            post(&server, "sessions", chosen, 204).await;
-        }
-        let talk = json!({ "platform_id": 1, "model_id": "a/used", "chat_history": "x", "token_total_usage": 1 });
-        post(&server, "logs", of_player(talk), 201).await;
-        let remove = |model: &str| {
-            server.delete(&format!("/api/mcagents/models?platform_id=1&model_id={model}")).with_master_key()
-        };
-        remove("a%2Fused").expect_error(409, "model_in_use").await;
-        remove("a%2Ffree").expect(204).await;
-        remove("a%2Ffree").expect_error(404, "model_not_found").await;
-        missing(&server, &format!("sessions?{OWNER}"), "session_not_found").await;
+        post(&server, "models", json!({ "platform_id": 1, "model_id": "a/free" }), 200).await;
+        let remove = || server.delete("/api/mcagents/models?platform_id=1&model_id=a%2Ffree").with_master_key();
+        remove().expect(204).await;
+        remove().expect_error(404, "model_not_found").await;
     }
 
     async fn stores_replaces_and_deletes_an_account_key(server: TestServer) {
@@ -120,16 +110,29 @@ every_database! {
         assert_eq!(post(&server, "accounts", nowhere, 404).await["error"]["code"], "platform_not_found");
     }
 
-    async fn keeps_one_selected_model_per_account(server: TestServer) {
+    async fn keeps_a_model_and_a_switch_for_each_kind_of_work(server: TestServer) {
         add_platform(&server, "https://openrouter.ai/api/v1").await;
-        let path = format!("sessions?{OWNER}");
-        missing(&server, &path, "session_not_found").await;
-        post(&server, "sessions", of_player(json!({ "platform_id": 1, "model_id": "a/b" })), 204).await;
-        server.clock.set(server.state.now().plus_days(1));
-        post(&server, "sessions", of_player(json!({ "platform_id": 1, "model_id": "c/d" })), 204).await;
-        assert_eq!(get(&server, &path).await, of_player(json!({
-            "platform_id": 1, "model_id": "c/d", "created_at": START, "updated_at": "2026-01-02T00:00:00.000Z",
-        })));
+        let path = format!("modalities?{OWNER}");
+        assert_eq!(get(&server, &path).await, json!([]));
+        let model = |modality: &str, model: &str| {
+            of_player(json!({ "modality": modality, "platform_id": 1, "model_id": model }))
+        };
+        let switch = |modality: &str, on: bool| of_player(json!({ "modality": modality, "is_on": on }));
+        for chosen in ["a/b", "c/d"] {
+            post(&server, "modalities/model", model("text", chosen), 204).await;
+        }
+        post(&server, "modalities/switch", switch("image", false), 204).await;
+        post(&server, "modalities/model", model("image", "a/paint"), 204).await;
+        post(&server, "modalities/switch", switch("image", true), 204).await;
+        post(&server, "modalities/switch", switch("video", false), 204).await;
+        assert_eq!(get(&server, &path).await, json!([
+            { "modality": "image", "platform_id": 1, "model_id": "a/paint", "is_on": true },
+            { "modality": "text", "platform_id": 1, "model_id": "c/d", "is_on": null },
+            { "modality": "video", "platform_id": null, "model_id": null, "is_on": false },
+        ]));
+        let nowhere = of_player(json!({ "modality": "text", "platform_id": 9, "model_id": "a/b" }));
+        assert_eq!(post(&server, "modalities/model", nowhere, 404).await["error"]["code"], "platform_not_found");
+        post(&server, "modalities/switch", of_player(json!({ "modality": "text" })), 400).await;
     }
 
     async fn keeps_one_mode_per_account(server: TestServer) {
@@ -153,26 +156,6 @@ every_database! {
         ]));
         post(&server, "limits", of_player(json!({ "limit_name": "tokens", "amount": 1 })), 400).await;
         post(&server, "limits", of_player(json!({ "limit_name": "slaves", "amount": -1 })), 400).await;
-    }
-
-    async fn numbers_logs_and_lists_the_newest_first(server: TestServer) {
-        // The longest type a plugin may use, and a history a MySQL `text` cannot hold.
-        let (clan, history) = ("c".repeat(50), "h".repeat(70_000));
-        for n in 1..=3 {
-            let added = post(&server, "logs", json!({
-                "account_type": clan, "account_uuid": ACCOUNT, "platform_id": 1, "model_id": "a/b",
-                "chat_history": history, "token_total_usage": n,
-            }), 201).await;
-            assert_eq!(added, json!({
-                "id": n, "account_type": clan, "account_uuid": ACCOUNT, "platform_id": 1, "model_id": "a/b",
-                "chat_history": history, "token_total_usage": n, "created_at": START,
-            }));
-        }
-        let path = format!("logs?account_type={clan}&account_uuid={ACCOUNT}&limit=2");
-        let logs = get(&server, &path).await;
-        let ids: Vec<_> = logs.as_array().unwrap().iter().map(|log| &log["id"]).collect();
-        assert_eq!(ids, [3, 2]);
-        assert_eq!(get(&server, &format!("logs?{OWNER}")).await, json!([]));
     }
 
     async fn saves_a_prompt_once_edits_its_tools_and_deletes_it(server: TestServer) {

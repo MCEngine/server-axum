@@ -58,7 +58,6 @@ async fn models(State(app): State<AppState>, query: Query) -> Result<Json<Vec<Mo
     Ok(Json(repository::models(&app.db, platform).await?))
 }
 
-/// Removes a model and every choice of it. One that saved conversations name stays.
 async fn remove_model(State(app): State<AppState>, query: Query) -> Result<StatusCode> {
     let mut fields = query.fields();
     let platform = platform_id(fields.query_int("platform_id"));
@@ -67,10 +66,7 @@ async fn remove_model(State(app): State<AppState>, query: Query) -> Result<Statu
     if repository::remove_model(&app.db, platform, &model).await? {
         return Ok(StatusCode::NO_CONTENT);
     }
-    if repository::model(&app.db, platform, &model).await?.is_none() {
-        return Err(Error::not_found("model_not_found", "No such model."));
-    }
-    Err(Error::conflict("model_in_use", "Saved conversations name this model."))
+    Err(Error::not_found("model_not_found", "No such model."))
 }
 
 async fn find_model(State(app): State<AppState>, query: Query) -> Result<Json<Model>> {

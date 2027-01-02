@@ -9,7 +9,7 @@ updated: 2027-01-02
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.17.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.18.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
@@ -29,6 +29,7 @@ updated: 2027-01-02
 
 ## Last Change
 
+- [[2027-01-02-agent-modalities|2027-01-02 Agent Modalities]]
 - [[2027-01-02-central-pages|2027-01-02 Central API Pages]]
 - [[2027-01-02-pass-rewards|2027-01-02 Pass Rewards]]
 - [[2027-01-02-plugin-statistics|2027-01-02 Plugin Statistics]]

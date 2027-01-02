@@ -1,11 +1,11 @@
-//! What MCAgents stores: AI platforms and their models, the key, the selected model and
-//! the mode of each account, the log, and saved prompts.
+//! What MCAgents stores: AI platforms and their models, the key, the mode and
+//! the model of every kind of work of each account, and saved prompts.
 //!
 //! The client reads a 404 as "none" and any other failure as one, so a lookup that finds
 //! nothing is always a 404.
 
 mod accounts;
-mod logs;
+mod modalities;
 mod platforms;
 mod prompts;
 
@@ -15,10 +15,14 @@ use crate::http::{Fields, Validated};
 use crate::state::AppState;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().merge(platforms::routes()).merge(accounts::routes()).merge(logs::routes()).merge(prompts::routes())
+    Router::new()
+        .merge(platforms::routes())
+        .merge(accounts::routes())
+        .merge(modalities::routes())
+        .merge(prompts::routes())
 }
 
-/// Whose key, model, log or prompt it is.
+/// Whose key, model or prompt it is.
 struct Owner {
     account_type: String,
     account_uuid: String,

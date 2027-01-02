@@ -1,4 +1,4 @@
-//! The key each account stored for a platform, and the model and mode it selected.
+//! The key each account stored for a platform, its mode and its limits.
 
 mod repository;
 mod routes;
