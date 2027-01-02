@@ -9,7 +9,7 @@ updated: 2027-01-02
 # Project Status
 
 > [!abstract] Snapshot
-> Version 1.8.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
+> Version 1.9.0. The whole server is Rust; the TypeScript server is gone. There is no CI workflow.
 
 ## Implemented
 
@@ -24,10 +24,16 @@ updated: 2027-01-02
 |-------|---------|-------------|----------|
 | Lint | `cargo clippy --all-targets -- -D warnings` | pass | 2026-12-28 |
 | Tests, all four databases | `cargo test` with `TEST_*` | pass, 1056 tests | 2026-12-28 |
+| Tests, SQLite only | `cargo test` | pass | 2027-01-02 |
 | Audit | `cargo audit` | nothing reported | 2026-12-24 |
 
 ## Last Change
 
+- [[2027-01-02-mcstory-delete|2027-01-02 MCStory Delete and Rename]]
+- [[2027-01-02-rune-delete|2027-01-02 Rune Delete]]
+- [[2027-01-02-achievement-definitions|2027-01-02 Achievement Definitions]]
+- [[2027-01-02-mcpass-names|2027-01-02 MCPass Pass Names]]
+- [[2027-01-02-mcmembership-titles|2027-01-02 MCMembership Titles]]
 - [[2026-12-28-plugin-log|2026-12-28 Plugin Log]]
 - [[2026-12-27-activity|2026-12-27 Activity]]
 - [[2026-12-26-data-integrity|2026-12-26 Data Integrity]]
