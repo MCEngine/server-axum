@@ -1,5 +1,6 @@
-//! What MCMembership stores: the titles, the memberships of each account, and an archive of ended ones.
+//! What MCMembership stores: the titles, the memberships of each account, and every time an account got a title.
 
+mod history;
 mod repository;
 mod routes;
 
