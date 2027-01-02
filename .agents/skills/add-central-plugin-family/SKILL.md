@@ -23,7 +23,7 @@ Outcome: A plugin family served at the plugin's own paths, guarded by a scope of
 4. **Reuse the shared pieces.** `src/modules/central/http.rs` reads UUIDs, account types and numbers. Times come from `app.now()`. A plugin that shares the account and page tables builds on `src/modules/central/universe/`.
 5. **Register it.** Add a `CentralScope` in `src/modules/central/keys/scopes.rs`, and the prefix, scope and `routes()` to the list in `src/modules/central/mod.rs`. Add a route that asks an AI or reads a whole table to `COSTLY` in `src/modules/central/guard.rs`.
 6. **Test it.** Add `tests/server/central_{plugin}.rs`, list it in `tests/server/main.rs`, and add the prefix to the guard test in `tests/server/central_keys.rs`.
-7. **Document it.** Add a section to `wiki/information/central-api.md` and the tables to `wiki/information/data-model.md` in the same commit. Add the family and its scope to the published skills that list them in `skills/`.
+7. **Document it.** Add a page `wiki/information/central/{plugin}.md`, list it in the table of `wiki/information/central-api.md`, and the tables to `wiki/information/data-model.md` in the same commit. Add the family and its scope to the published skills that list them in `skills/`.
 
 ## Verification
 

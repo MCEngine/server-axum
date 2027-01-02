@@ -29,6 +29,7 @@ updated: 2027-01-02
 
 ## Last Change
 
+- [[2027-01-02-central-pages|2027-01-02 Central API Pages]]
 - [[2027-01-02-pass-rewards|2027-01-02 Pass Rewards]]
 - [[2027-01-02-plugin-statistics|2027-01-02 Plugin Statistics]]
 - [[2027-01-02-membership-history|2027-01-02 Membership History]]

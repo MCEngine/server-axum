@@ -13,6 +13,7 @@ source-paths:
   - src/routes/
   - wiki/information/api-contract.md
   - wiki/information/central-api.md
+  - wiki/information/central/
 updated: 2026-12-05
 ---
 
@@ -29,7 +30,7 @@ updated: 2026-12-05
 | Change | Update in the same commit |
 |--------|---------------------------|
 | A `/api/v1` route, payload or error shape | `wiki/information/api-contract.md` |
-| A central plugin route | `wiki/information/central-api.md` |
+| A central plugin route | `wiki/information/central/{plugin}.md`, and `wiki/information/central-api.md` for what all share |
 | A table, column or constraint | `wiki/information/data-model.md` |
 | An environment variable | `src/config.rs`, `.env.example`, `wiki/environments/env.md` |
 | The Dockerfile or the volume layout | `wiki/environments/deployment.md` |
