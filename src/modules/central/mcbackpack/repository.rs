@@ -112,6 +112,12 @@ pub async fn set_contents(
     db.execute(change.set("updated_at", at)).await
 }
 
+/// Deletes the backpack only while this server holds the lock.
+pub async fn delete(db: &Db, id: &str, server_id: &str) -> Result<u64, Error> {
+    let held = sql("delete from mcbackpack_backpacks where id = ? and lock_server_id = ?");
+    db.execute(held.bind(id).bind(server_id)).await
+}
+
 pub async fn set_texture(db: &Db, id: &str, texture: &str, at: Timestamp) -> Result<u64, Error> {
     db.execute(change(id, at).set("texture", texture)).await
 }

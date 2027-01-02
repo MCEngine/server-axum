@@ -63,6 +63,11 @@ pub async fn set_tools(db: &Db, owner: &Owner, id: &str, tools: &str, at: Timest
     db.execute(change).await.map(drop)
 }
 
+pub async fn change(db: &Db, owner: &Owner, id: &str, prompt: &str, tools: &str, at: Timestamp) -> Result<(), Error> {
+    let row = update("mcagents_prompts", one("", owner, id)).set("prompt", prompt).set("tools", tools);
+    db.execute(row.set("updated_at", at)).await.map(drop)
+}
+
 pub async fn delete(db: &Db, owner: &Owner, id: &str) -> Result<(), Error> {
     db.execute(one("delete from mcagents_prompts where ", owner, id)).await.map(drop)
 }

@@ -295,6 +295,7 @@ ML-DSA-65 public key), `scopes` (separated by commas, or `*`), `last_used_at` (w
 | `plugin_settings` | (`plugin`, `setting`) | `value` is JSON text. MCLibs encrypts the secret ones, with a key this server never gets |
 | `plugin_log` | `id`, a UUID from the game server | The event log and the audit log of every plugin but MCMultiverse and MCRealm. `is_audit` tells them apart. `attributes` is JSON text. Kept until MCLibs asks to delete the entries before a moment |
 | `plugin_log_server` | `server_id` | The key that writes for this server |
+| `plugin_statistic` | `bucket`, `plugin`, `player_id`, `subject`, `event_type` | How many `times` something happened in a day, a month or a year, with what came in and what went out. An empty `player_id` is all players, an empty `subject` all subjects. Never deleted |
 | `mclog_logs` | counted `id` | Kept until the plugin asks to delete the entries before a moment |
 | `mclog_embeddings` | (`log_id`, `model_name`) | Goes with the entry. `embedding` is a JSON list. The server compares vectors itself, so no database needs a type for them |
 

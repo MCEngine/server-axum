@@ -84,7 +84,16 @@ pub struct Insert {
 
 struct Conflict {
     key: &'static [&'static str],
-    update: Vec<&'static str>,
+    update: Vec<(&'static str, Merge)>,
+}
+
+/// What becomes of a column when the row is there already.
+#[derive(Clone, Copy)]
+pub enum Merge {
+    Replace,
+    Add,
+    Least,
+    Greatest,
 }
 
 pub fn insert(table: &'static str) -> Insert {
@@ -99,8 +108,13 @@ impl Insert {
     }
 
     /// Changes these columns of the row that already has this unique key.
-    pub fn or_update(mut self, key: &'static [&'static str], columns: &[&'static str]) -> Self {
-        self.conflict = Some(Conflict { key, update: columns.to_vec() });
+    pub fn or_update(self, key: &'static [&'static str], columns: &[&'static str]) -> Self {
+        self.or_merge(key, columns.iter().map(|column| (*column, Merge::Replace)).collect())
+    }
+
+    /// Joins these columns with those of the row that already has this unique key, such as a sum.
+    pub fn or_merge(mut self, key: &'static [&'static str], columns: Vec<(&'static str, Merge)>) -> Self {
+        self.conflict = Some(Conflict { key, update: columns });
         self
     }
 
@@ -123,31 +137,41 @@ impl Statement for Insert {
             placeholders(self.columns.len())
         );
         if let Some(conflict) = &self.conflict {
-            text.push_str(&conflict.render(provider));
+            text.push_str(&conflict.render(self.table, provider));
         }
         Sql { text, values: self.values }
     }
 }
 
 impl Conflict {
-    fn render(&self, provider: DatabaseProvider) -> String {
-        let assign = |columns: &[&str], value: &dyn Fn(&str) -> String| {
-            columns.iter().map(|column| format!("{column} = {}", value(column))).collect::<Vec<_>>().join(", ")
-        };
-        match provider {
-            DatabaseProvider::Mysql | DatabaseProvider::Mariadb if self.update.is_empty() => {
+    fn render(&self, table: &str, provider: DatabaseProvider) -> String {
+        let is_mysql = matches!(provider, DatabaseProvider::Mysql | DatabaseProvider::Mariadb);
+        let key = self.key.join(", ");
+        if self.update.is_empty() {
+            return if is_mysql {
                 // Setting a column to itself, because `insert ignore` would also hide other errors.
-                format!(" on duplicate key update {}", assign(&self.key[..1], &|column| column.to_owned()))
-            }
-            DatabaseProvider::Mysql | DatabaseProvider::Mariadb => {
-                format!(" on duplicate key update {}", assign(&self.update, &|column| format!("values({column})")))
-            }
-            _ if self.update.is_empty() => format!(" on conflict ({}) do nothing", self.key.join(", ")),
-            _ => format!(
-                " on conflict ({}) do update set {}",
-                self.key.join(", "),
-                assign(&self.update, &|column| format!("excluded.{column}"))
-            ),
+                format!(" on duplicate key update {0} = {0}", self.key[0])
+            } else {
+                format!(" on conflict ({key}) do nothing")
+            };
+        }
+        let (least, greatest) =
+            if provider == DatabaseProvider::Sqlite { ("min", "max") } else { ("least", "greatest") };
+        let assignments = self.update.iter().map(|(column, merge)| {
+            let new = if is_mysql { format!("values({column})") } else { format!("excluded.{column}") };
+            let value = match merge {
+                Merge::Replace => new,
+                Merge::Add => format!("{table}.{column} + {new}"),
+                Merge::Least => format!("{least}({table}.{column}, {new})"),
+                Merge::Greatest => format!("{greatest}({table}.{column}, {new})"),
+            };
+            format!("{column} = {value}")
+        });
+        let assignments = assignments.collect::<Vec<_>>().join(", ");
+        if is_mysql {
+            format!(" on duplicate key update {assignments}")
+        } else {
+            format!(" on conflict ({key}) do update set {assignments}")
         }
     }
 }
@@ -233,6 +257,30 @@ mod tests {
             );
             assert_eq!(text(ignore(), provider), "insert into t (k) values (?) on duplicate key update k = k");
         }
+    }
+
+    #[test]
+    fn joins_a_row_with_the_one_that_is_there() {
+        let merged = || {
+            insert("t")
+                .set("k", 1)
+                .set("n", 2)
+                .set("at", 3)
+                .or_merge(&["k"], vec![("n", Merge::Add), ("at", Merge::Least)])
+        };
+        let start = "insert into t (k, n, at) values (?, ?, ?)";
+        assert_eq!(
+            text(merged(), DatabaseProvider::Sqlite),
+            format!("{start} on conflict (k) do update set n = t.n + excluded.n, at = min(t.at, excluded.at)")
+        );
+        assert_eq!(
+            text(merged(), DatabaseProvider::Postgresql),
+            format!("{start} on conflict (k) do update set n = t.n + excluded.n, at = least(t.at, excluded.at)")
+        );
+        assert_eq!(
+            text(merged(), DatabaseProvider::Mysql),
+            format!("{start} on duplicate key update n = t.n + values(n), at = least(t.at, values(at))")
+        );
     }
 
     #[test]

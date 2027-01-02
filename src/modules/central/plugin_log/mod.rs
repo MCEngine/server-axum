@@ -5,5 +5,6 @@
 mod fields;
 mod repository;
 mod routes;
+mod statistics;
 
 pub use routes::routes;
