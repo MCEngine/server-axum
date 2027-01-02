@@ -1,4 +1,4 @@
-//! The nine stats and the unspent stat points of each player.
+//! Identity keys: their stats and stat points, who wears them, and `drop_on_death`.
 
 mod repository;
 mod routes;

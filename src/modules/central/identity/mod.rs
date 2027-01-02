@@ -2,7 +2,8 @@
 //! cosmetics of each player.
 //!
 //! A read answers 404 when there is nothing, which the client turns into its neutral
-//! value. A write answers 204. Every row of a player is keyed by the player's own UUID.
+//! value. A write answers 204. Stats belong to identity keys;
+//! the profession rows are keyed by whatever UUID the plugin sends, which is a key's.
 
 mod cosmetics;
 mod players;

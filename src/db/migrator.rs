@@ -68,6 +68,7 @@ migrations![
     "046-central-profession-wears",
     "048-central-mcquest",
     "049-central-mcquest-clears",
+    "050-central-identity-keys",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.

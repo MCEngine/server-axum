@@ -1,8 +1,7 @@
-//! `/v1/players` and the stats of a player.
+//! `/v1/keys`, the key a player wears, its stats, and what a death does to it.
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
@@ -18,7 +17,9 @@ const MAX_CHANGE: i64 = 1_000_000_000;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/players", post(create))
+        .route("/keys", post(create))
+        .route("/options/drop-on-death", get(read_drop_on_death).put(save_drop_on_death))
+        .route("/players/{uuid}/key", get(read_key).post(wear).delete(unwear))
         .route("/players/{uuid}/stats", get(read).put(save))
         .route("/players/{uuid}/stats/change", post(change))
         .route("/players/{uuid}/stats/{key}", get(read_one))
@@ -26,7 +27,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 fn unknown_player() -> Error {
-    Error::not_found("player_not_found", "No such player.")
+    Error::not_found("player_not_found", "The player wears no identity key.")
 }
 
 fn stat_param(name: &str) -> Result<&'static str> {
@@ -50,15 +51,59 @@ fn stats(fields: &mut Fields<'_>) -> Stats {
     }
 }
 
-/// Creates only when absent: the plugin calls it on every join.
-async fn create(State(app): State<AppState>, body: JsonBody) -> Result<Response> {
+fn no_key_worn() -> Error {
+    Error::not_found("key_not_worn", "The player wears no identity key.")
+}
+
+/// Creates only when absent, so a repeated request keeps the stats.
+async fn create(State(app): State<AppState>, body: JsonBody) -> Result<StatusCode> {
     let mut fields = body.fields();
-    let player = uuid(fields.text("playerUuid")).required();
+    let key = uuid(fields.text("keyUuid")).required();
     let stats = fields.field("stats").object(stats).required();
     fields.finish()?;
-    let created = repository::create(&app.db, &player, &stats, app.now()).await?;
-    let status = if created { StatusCode::CREATED } else { StatusCode::OK };
-    Ok((status, Json(json!({ "playerUuid": player }))).into_response())
+    repository::create(&app.db, &key, &stats, app.now()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn read_key(State(app): State<AppState>, Params(uuid): Params<String>) -> Result<Json<Value>> {
+    let key = repository::worn_key(&app.db, &uuid_param("uuid", &uuid)?).await?;
+    Ok(Json(json!({ "keyUuid": key.ok_or_else(no_key_worn)? })))
+}
+
+async fn wear(State(app): State<AppState>, Params(player): Params<String>, body: JsonBody) -> Result<StatusCode> {
+    let player = uuid_param("uuid", &player)?;
+    let mut fields = body.fields();
+    let key = uuid(fields.text("keyUuid")).required();
+    fields.finish()?;
+    if repository::wear(&app.db, &player, &key).await? {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    if !repository::key_exists(&app.db, &key).await? {
+        return Err(Error::not_found("key_not_found", "No such identity key."));
+    }
+    Err(Error::conflict("key_not_free", "The key is worn already, or the player wears one."))
+}
+
+async fn unwear(State(app): State<AppState>, Params(uuid): Params<String>) -> Result<Json<Value>> {
+    let player = uuid_param("uuid", &uuid)?;
+    let key = repository::worn_key(&app.db, &player).await?.ok_or_else(no_key_worn)?;
+    // Another server may have taken it off in between.
+    if !repository::unwear(&app.db, &player, &key).await? {
+        return Err(no_key_worn());
+    }
+    Ok(Json(json!({ "keyUuid": key })))
+}
+
+async fn read_drop_on_death(State(app): State<AppState>) -> Result<Json<Value>> {
+    Ok(Json(json!({ "enabled": repository::drop_on_death(&app.db).await? })))
+}
+
+async fn save_drop_on_death(State(app): State<AppState>, body: JsonBody) -> Result<StatusCode> {
+    let mut fields = body.fields();
+    let enabled = fields.boolean("enabled").required();
+    fields.finish()?;
+    repository::set_drop_on_death(&app.db, enabled).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn read(State(app): State<AppState>, Params(uuid): Params<String>) -> Result<Json<Stats>> {
@@ -110,7 +155,7 @@ async fn change(State(app): State<AppState>, Params(uuid): Params<String>, body:
     Ok(Json(stats))
 }
 
-/// The answer of a change to a player who may not exist.
+/// The answer of a change to a player who may wear no key.
 fn found(found: bool) -> Result<StatusCode> {
     if found { Ok(StatusCode::NO_CONTENT) } else { Err(unknown_player()) }
 }
