@@ -357,7 +357,8 @@ here belong to MCMultiverse and MCRealm.
 | `mcpass_items` | (`pass_id`, `page_index`) | Goes with the definition. `contents` is long text |
 | `mcpass_passes` | counted `id` | Unique by account and `mcpass_id`. `is_active`, `points`, `level`, `ends_at`. Goes with the account |
 | `mcbackpack_backpacks` | `id`, a UUID | `texture`, `password_hash` (scrypt), `size`, `contents` (long text), `lock_server_id` and `locked_at` for the server that has it open, and an optional owner, who cannot be deleted while the backpack is there |
-| `mcachievement_progress` | the account, `achievement_id` | `tier`, and `unlocked_at` or null. Goes with the account |
+| `mcachievement_definitions` | `id`, a text | `definition`, JSON only the plugin reads |
+| `mcachievement_progress` | the account, `achievement_id`, `scope` | `amount`, and `unlocked_at` or null. Goes with the account |
 
 ### MCParty
 
@@ -418,6 +419,7 @@ on all four.
 | `034` | Agent mode of each player |
 | `035` | MCParty |
 | `042` | Titles of MCMembership, which a membership names by id. The membership rows of before are dropped |
+| `043` | Definitions of MCAchievement, and progress per scope. Progress stored before is dropped |
 
 The applied steps are in `kysely_migration`, and `kysely_migration_lock` keeps two servers from migrating at once. The
 names come from the TypeScript server, whose databases go on without a change.

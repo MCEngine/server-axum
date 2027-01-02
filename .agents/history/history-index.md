@@ -3,10 +3,14 @@ name: History Index
 description: Reverse-chronological index of all change records for this repository.
 tags:
   - agents/history
-updated: 2026-12-28
+updated: 2027-01-02
 ---
 
 # History Index
+
+## 2027
+
+- 2027-01-02: [[2027-01-02-achievement-definitions|Achievement Definitions]]
 
 ## 2026
 

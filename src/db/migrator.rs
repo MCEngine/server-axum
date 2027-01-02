@@ -62,6 +62,7 @@ migrations![
     "040-server-type",
     "041-plugin-log",
     "042-central-mcmembership-titles",
+    "043-central-mcachievement-definitions",
 ];
 
 /// Keys the TypeScript server locks with too, so the two never migrate at once.
